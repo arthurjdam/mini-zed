@@ -4,7 +4,7 @@ use zed_actions::Quit;
 
 use crate::{
     ActivateWindow, ClearRecentDocuments, CycleWindows, CycleWindowsBackward, Hide, HideOthers,
-    NewDocument, OpenDefaultKeymap, OpenDefaultSettings, OpenKeymap, OpenRecentDocument,
+    NewDocument, Open, OpenDefaultKeymap, OpenDefaultSettings, OpenKeymap, OpenRecentDocument,
     OpenSettings, ReopenClosedWindow, ShowAll, recent_documents,
     window::{Minimize, ToggleFullScreen, Zoom},
 };
@@ -59,13 +59,13 @@ fn app_menus(cx: &mut App) -> Vec<Menu> {
         ]),
         Menu::new("File").items([
             MenuItem::action("New", NewDocument),
-            MenuItem::action("Open…", workspace::OpenFiles),
+            MenuItem::action("Open…", Open),
             MenuItem::submenu(open_recent_menu(cx)),
             MenuItem::action("Reopen Closed Window", ReopenClosedWindow),
             MenuItem::separator(),
             MenuItem::action("Save", workspace::Save { save_intent: None }),
             MenuItem::action("Save As…", workspace::SaveAs),
-            MenuItem::action("Revert", workspace::Reload),
+            MenuItem::action("Revert", editor::actions::ReloadFile),
             MenuItem::separator(),
             MenuItem::action("Close", workspace::CloseWindow),
         ]),

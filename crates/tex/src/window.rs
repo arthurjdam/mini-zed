@@ -8,7 +8,7 @@ use language::LanguageRegistry;
 use settings::Settings as _;
 use theme::ActiveTheme as _;
 use uuid::Uuid;
-use workspace::{CloseWindow, MultiWorkspace, Pane, Workspace, WorkspaceSettings};
+use workspace::{CloseWindow, MultiWorkspace, Pane, Workspace, WorkspaceSettings, pane};
 
 actions!(
     tex,
@@ -123,4 +123,20 @@ fn initialize_pane(
             toolbar.add_item(buffer_search_bar, window, cx);
         });
     });
+    // A Tex window shows one document, so closing it (⌘W on the item, vim's `:q`)
+    // closes the window instead of leaving it empty.
+    cx.subscribe_in(pane, window, |_, pane, event, window, cx| {
+        if matches!(event, pane::Event::RemovedItem { .. }) {
+            let pane = pane.downgrade();
+            window.defer(cx, move |window, cx| {
+                let is_empty = pane
+                    .read_with(cx, |pane, _| pane.items_len() == 0)
+                    .unwrap_or(false);
+                if is_empty {
+                    window.dispatch_action(Box::new(CloseWindow), cx);
+                }
+            });
+        }
+    })
+    .detach();
 }

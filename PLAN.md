@@ -70,6 +70,8 @@ Built on Zed's own `Workspace`/`Project`, one workspace per window holding one i
 | Shortcut | macOS / TextEdit meaning | In Zed today | Tex |
 |---|---|---|---|
 | ⌘N | New window | New tab | New untitled window |
+| ⌘O | Open | Open files or folders | Open files, each in its own window |
+| ⌘W | Close window | Close tab | Close the window (asks to save) |
 | ⌘\` / ⇧⌘\` | Cycle windows | Unbound | Cycle through Tex windows |
 | ⇧⌘T | — (Safari: reopen closed) | Reopen closed tab | Reopen last closed window |
 | ⌘P | Print | File finder | Open Recent picker, Phase 3 (no printing) |

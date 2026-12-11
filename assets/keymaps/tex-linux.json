@@ -3,9 +3,24 @@
 [
   {
     "bindings": {
-      "ctrl-n": "tex::NewDocument",
+      "ctrl-o": "tex::Open",
       "ctrl-shift-t": "tex::ReopenClosedWindow",
       "ctrl-,": "tex::OpenSettings",
+    }
+  },
+  {
+    // Not global: a binding without a context beats every contextual one, and
+    // ctrl-n must still move down in menus and pickers.
+    "context": "Workspace",
+    "bindings": {
+      "ctrl-n": "tex::NewDocument",
+      "ctrl-o": "tex::Open",
+    }
+  },
+  {
+    "context": "Pane",
+    "bindings": {
+      "ctrl-w": "workspace::CloseWindow",
     }
   },
   {

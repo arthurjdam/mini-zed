@@ -51378,35 +51378,29 @@ async fn test_toggle_markdown_emphasis(cx: &mut TestAppContext) {
 
     let mut cx = EditorTestContext::new(cx).await;
 
-    // No-op outside Markdown
     cx.set_state("«helloˇ» world");
-    cx.update_editor(|e, window, cx| e.toggle_markdown_bold(&ToggleBold, window, cx));
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
     cx.assert_editor_state("«helloˇ» world");
 
     cx.update_buffer(|buffer, cx| buffer.set_language(Some(markdown_lang()), cx));
 
-    // A selection is wrapped and stays on the same text
     cx.set_state("«helloˇ» world");
-    cx.update_editor(|e, window, cx| e.toggle_markdown_bold(&ToggleBold, window, cx));
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
     cx.assert_editor_state("**«helloˇ»** world");
 
-    // Toggling again removes the markers around the selection
-    cx.update_editor(|e, window, cx| e.toggle_markdown_bold(&ToggleBold, window, cx));
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
     cx.assert_editor_state("«helloˇ» world");
 
-    // Markers inside the selection are removed too
     cx.set_state("«_hello_ˇ» world");
-    cx.update_editor(|e, window, cx| e.toggle_markdown_italic(&ToggleItalic, window, cx));
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_italic(&ToggleItalic, window, cx));
     cx.assert_editor_state("«helloˇ» world");
 
-    // An empty selection gets a pair of markers with the cursor between them
     cx.set_state("hello ˇworld");
-    cx.update_editor(|e, window, cx| e.toggle_markdown_italic(&ToggleItalic, window, cx));
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_italic(&ToggleItalic, window, cx));
     cx.assert_editor_state("hello _ˇ_world");
 
-    // Multiple selections are wrapped independently
     cx.set_state("«oneˇ» and «twoˇ»");
-    cx.update_editor(|e, window, cx| e.toggle_markdown_bold(&ToggleBold, window, cx));
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
     cx.assert_editor_state("**«oneˇ»** and **«twoˇ»**");
 }
 

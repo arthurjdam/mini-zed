@@ -4,6 +4,7 @@
   {
     "bindings": {
       "cmd-n": "tex::NewDocument",
+      "cmd-o": "tex::Open",
       "cmd-shift-t": "tex::ReopenClosedWindow",
       "cmd-`": "tex::CycleWindows",
       "cmd-~": "tex::CycleWindowsBackward",
@@ -13,6 +14,27 @@
       "alt-cmd-h": "tex::HideOthers",
       "cmd-m": "tex::Minimize",
       "ctrl-cmd-f": "tex::ToggleFullScreen",
+    }
+  },
+  {
+    "context": "Workspace",
+    "bindings": {
+      "cmd-o": "tex::Open",
+      "cmd-b": null,
+      "cmd-r": null,
+      "cmd-t": null,
+    }
+  },
+  {
+    "context": "Pane",
+    "bindings": {
+      "cmd-w": "workspace::CloseWindow",
+    }
+  },
+  {
+    "context": "Editor",
+    "bindings": {
+      "cmd-i": null,
     }
   },
   {

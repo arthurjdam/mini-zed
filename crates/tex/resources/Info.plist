@@ -48,6 +48,16 @@
                 <string>public.yaml</string>
                 <string>net.daringfireball.markdown</string>
             </array>
+        </dict>
+        <!-- macOS ignores extensions in an entry that lists content types, and some of
+             these (.ts is MPEG-2 video to macOS) have no matching text type. -->
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Source Document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
             <array>
                 <string>txt</string>

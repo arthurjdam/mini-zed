@@ -6,7 +6,9 @@ mod window;
 
 use std::{
     borrow::Cow,
+    cell::RefCell,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
     time::Instant,
 };
@@ -38,6 +40,8 @@ actions!(
     [
         /// Opens a new window with an untitled document.
         NewDocument,
+        /// Chooses files with the system dialog and opens each in its own window.
+        Open,
         /// Empties the File > Open Recent menu.
         ClearRecentDocuments,
         /// Opens the user settings file in its own window.
@@ -231,13 +235,6 @@ fn main() {
         workspace::init(app_state.clone(), cx);
         go_to_line::init(cx);
         search::init(cx);
-        cx.set_global(workspace::PaneSearchBarCallbacks {
-            setup_search_bar: |languages, toolbar, window, cx| {
-                let search_bar = cx.new(|cx| search::BufferSearchBar::new(languages, window, cx));
-                toolbar.update(cx, |toolbar, cx| toolbar.add_item(search_bar, window, cx));
-            },
-            wrap_div_with_search_actions: search::buffer_search::register_pane_search_actions,
-        });
         vim::init(cx);
         command_palette::init(cx);
         theme_selector::init(cx);
@@ -258,12 +255,20 @@ fn main() {
         cx.spawn({
             let paths = args.paths;
             async move |cx| {
-                let result = if paths.is_empty() {
-                    restore_or_create_document(app_state.clone(), cx).await
-                } else {
-                    open_documents(paths, app_state.clone(), cx).await
-                };
-                result.log_err();
+                let mut paths = paths;
+                // On macOS, files that launched Tex arrive as an open request instead of arguments.
+                if let Ok(requested_paths) = open_paths_rx.try_recv() {
+                    paths.extend(requested_paths);
+                }
+                let restored = restore_last_session(app_state.clone(), cx)
+                    .await
+                    .log_err()
+                    .unwrap_or(false);
+                if !paths.is_empty() {
+                    open_documents(paths, app_state.clone(), cx).await.log_err();
+                } else if !restored {
+                    cx.update(new_document);
+                }
                 if args.measure_startup {
                     report_first_frame(started_at, cx);
                 }
@@ -296,6 +301,22 @@ fn report_first_frame(started_at: Instant, cx: &mut AsyncApp) {
 
 fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &NewDocument, cx| new_document(cx))
+        .on_action(|_: &Open, cx| {
+            let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: true,
+                prompt: None,
+            });
+            let app_state = AppState::global(cx);
+            cx.spawn(async move |cx| {
+                let Some(paths) = paths.await.context("open dialog was dismissed")?? else {
+                    return Ok(());
+                };
+                open_documents(paths, app_state, cx).await
+            })
+            .detach_and_log_err(cx);
+        })
         .on_action(|_: &OpenSettings, cx| {
             open_config_file(
                 paths::settings_file(),
@@ -307,12 +328,7 @@ fn register_app_actions(cx: &mut App) {
             open_config_file(paths::keymap_file(), settings::initial_keymap_content(), cx)
         })
         .on_action(|_: &OpenDefaultSettings, cx| {
-            open_read_only_document(
-                default_settings_document(),
-                "Default Settings",
-                "JSONC",
-                cx,
-            )
+            open_read_only_document(default_settings_document(), "Default Settings", "JSONC", cx)
         })
         .on_action(|_: &OpenDefaultKeymap, cx| {
             open_read_only_document(
@@ -383,20 +399,27 @@ fn watch_windows(cx: &mut App) {
         };
         cx.defer(menus::set_menus);
         let workspace_handle = cx.entity();
-        cx.subscribe_in(&workspace_handle, window, |workspace, _, event, _, cx| {
-            if matches!(
-                event,
-                workspace::Event::ItemAdded { .. } | workspace::Event::ActiveItemChanged
-            ) {
-                if let Some(path) = document_path(workspace, cx) {
-                    recent_documents::add(&path, cx);
+        // Remembered here because the document's item is already gone when a window
+        // closes after its document was closed.
+        let document = Rc::new(RefCell::new(None::<PathBuf>));
+        cx.subscribe_in(&workspace_handle, window, {
+            let document = document.clone();
+            move |workspace, _, event, _, cx| {
+                if matches!(
+                    event,
+                    workspace::Event::ItemAdded { .. } | workspace::Event::ActiveItemChanged
+                ) {
+                    if let Some(path) = document_path(workspace, cx) {
+                        recent_documents::add(&path, cx);
+                        document.replace(Some(path));
+                    }
+                    cx.defer(menus::set_menus);
                 }
-                cx.defer(menus::set_menus);
             }
         })
         .detach();
-        cx.on_release(|workspace, cx| {
-            if let Some(path) = document_path(workspace, cx) {
+        cx.on_release(move |_, cx| {
+            if let Some(path) = document.take() {
                 let closed = &mut cx.default_global::<ClosedDocuments>().0;
                 closed.retain(|closed_path| closed_path != &path);
                 closed.push(path);
@@ -511,20 +534,6 @@ async fn open_documents(
     Ok(())
 }
 
-async fn restore_or_create_document(
-    app_state: Arc<AppState>,
-    cx: &mut AsyncApp,
-) -> anyhow::Result<()> {
-    let restored = restore_last_session(app_state, cx)
-        .await
-        .log_err()
-        .unwrap_or(false);
-    if !restored {
-        cx.update(new_document);
-    }
-    Ok(())
-}
-
 async fn restore_last_session(app_state: Arc<AppState>, cx: &mut AsyncApp) -> anyhow::Result<bool> {
     let (restore_on_startup, db) = cx.update(|cx| {
         (
@@ -621,6 +630,7 @@ fn open_read_only_document(
         app_state,
         cx,
         move |workspace, window, cx| {
+            workspace.disable_serialization();
             let project = workspace.project().clone();
             cx.spawn_in(window, async move |workspace, cx| {
                 let language = language.await.log_err();
@@ -639,7 +649,6 @@ fn open_read_only_document(
                         let mut editor =
                             Editor::for_multibuffer(buffer, Some(project.clone()), window, cx);
                         editor.set_read_only(true);
-                        editor.set_should_serialize(false, cx);
                         editor
                     });
                     workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
