@@ -151,6 +151,11 @@ pub fn default_settings() -> Cow<'static, str> {
     asset_str::<SettingsAssets>("settings/default.json")
 }
 
+/// Tex's own defaults, merged over [`default_settings`].
+pub fn tex_default_settings() -> Cow<'static, str> {
+    asset_str::<SettingsAssets>("settings/tex.json")
+}
+
 pub fn default_semantic_token_rules() -> Cow<'static, str> {
     asset_str::<SettingsAssets>("settings/default_semantic_token_rules.json")
 }

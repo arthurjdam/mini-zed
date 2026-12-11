@@ -966,6 +966,20 @@ impl SettingsStore {
         Ok(())
     }
 
+    /// Sets the default settings, with an application's own defaults merged over them.
+    pub fn set_default_settings_with_overrides(
+        &mut self,
+        default_settings_content: &str,
+        overrides_content: &str,
+        cx: &mut App,
+    ) -> Result<()> {
+        let mut defaults = Self::parse_default_settings(default_settings_content)?;
+        defaults.merge_from_option(Some(&Self::parse_default_settings(overrides_content)?));
+        self.default_settings = defaults.into();
+        self.recompute_values(None, cx);
+        Ok(())
+    }
+
     /// Parses the default settings JSON and folds any `dev`/`nightly`/`preview`/`stable`
     /// release-channel overrides and `macos`/`linux`/`windows` platform overrides into
     /// the returned [`SettingsContent`].
@@ -2919,6 +2933,36 @@ mod tests {
             }
             "#
             .unindent()
+        );
+    }
+
+    #[gpui::test]
+    fn test_default_settings_with_overrides(cx: &mut App) {
+        let mut store = SettingsStore::new(cx, &test_settings());
+        store.register_setting::<ItemSettings>();
+        let default_git_status = store.get::<ItemSettings>(None).git_status;
+
+        store
+            .set_default_settings_with_overrides(
+                &test_settings(),
+                r#"{ "tabs": { "close_position": "left" } }"#,
+                cx,
+            )
+            .unwrap();
+        assert_eq!(
+            store.get::<ItemSettings>(None),
+            &ItemSettings {
+                close_position: ClosePosition::Left,
+                git_status: default_git_status,
+            }
+        );
+
+        store
+            .set_user_settings(r#"{ "tabs": { "close_position": "right" } }"#, cx)
+            .unwrap();
+        assert_eq!(
+            store.get::<ItemSettings>(None).close_position,
+            ClosePosition::Right
         );
     }
 

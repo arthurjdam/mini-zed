@@ -41,7 +41,9 @@ jobs:
         run: cargo build --release -p tex
       - name: Metrics
         run: ./script/tex-metrics --skip-build
+      - name: Bundle
+        run: ./script/bundle-tex-mac --skip-build
       - uses: actions/upload-artifact@v4
         with:
-          name: tex-macos-arm64
-          path: target/release/tex
+          name: Tex-macos-arm64
+          path: target/release/Tex.zip

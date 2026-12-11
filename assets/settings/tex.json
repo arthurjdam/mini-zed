@@ -1,0 +1,32 @@
+// Tex's own defaults, merged over Zed's default settings.
+{
+  "when_closing_with_no_tabs": "close_window",
+  "window_decorations": "server",
+  "toolbar": {
+    "breadcrumbs": false,
+    "quick_actions": false,
+  },
+  "tab_bar": {
+    "show": false,
+  },
+  "soft_wrap": "editor_width",
+  "telemetry": {
+    "diagnostics": false,
+    "metrics": false,
+  },
+  "disable_ai": true,
+  "auto_update": false,
+  // Tex has no formatters; allowing prettier would make it install prettier with npm.
+  "languages": {
+    "JavaScript": { "prettier": { "allowed": false } },
+    "JSON": { "prettier": { "allowed": false } },
+    "JSONC": { "prettier": { "allowed": false } },
+    "Markdown": {
+      "soft_wrap_indent": "hanging",
+      "prettier": { "allowed": false },
+    },
+    "TSX": { "prettier": { "allowed": false } },
+    "TypeScript": { "prettier": { "allowed": false } },
+    "YAML": { "prettier": { "allowed": false } },
+  },
+}

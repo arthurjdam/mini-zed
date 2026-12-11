@@ -1,0 +1,24 @@
+// Tex's Linux key bindings. These load after Zed's defaults and before the vim
+// keymap and the user's keymap.json, which both take precedence.
+[
+  {
+    "bindings": {
+      "ctrl-n": "tex::NewDocument",
+      "ctrl-shift-t": "tex::ReopenClosedWindow",
+      "ctrl-,": "tex::OpenSettings",
+    }
+  },
+  {
+    "context": "Editor && mode == full",
+    "bindings": {
+      "ctrl-h": "buffer_search::DeployReplace"
+    }
+  },
+  {
+    "context": "Editor && mode == full && (extension == md || extension == markdown)",
+    "bindings": {
+      "ctrl-b": "markdown::ToggleBold",
+      "ctrl-i": "markdown::ToggleItalic"
+    }
+  }
+]

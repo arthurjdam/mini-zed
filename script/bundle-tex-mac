@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Builds an ad-hoc signed Tex.app for Apple Silicon at target/release/Tex.app,
+# plus target/release/Tex.zip for sharing (zip keeps the executable bits and signature).
+# Usage: script/bundle-tex-mac [--skip-build]
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [[ "$(uname)" != "Darwin" ]]; then
+  echo "bundle-tex-mac only runs on macOS" >&2
+  exit 1
+fi
+
+if [[ "${1:-}" != "--skip-build" ]]; then
+  cargo build --release -p tex
+fi
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/tex/Cargo.toml | head -1)
+app=target/release/Tex.app
+
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/SharedSupport/bin"
+cp target/release/tex "$app/Contents/MacOS/tex"
+strip "$app/Contents/MacOS/tex"
+cp crates/tex/resources/tex-cli "$app/Contents/SharedSupport/bin/tex"
+sed "s/VERSION/$version/" crates/tex/resources/Info.plist >"$app/Contents/Info.plist"
+plutil -lint "$app/Contents/Info.plist"
+
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+
+rm -f target/release/Tex.zip
+ditto -c -k --keepParent "$app" target/release/Tex.zip
+echo "Built $app ($version)"

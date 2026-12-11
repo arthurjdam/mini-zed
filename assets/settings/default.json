@@ -1718,6 +1718,7 @@
   //   "same"      - match original line's indentation (default)
   //   "extra_one" - same + 1 indent level
   //   "extra_two" - same + 2 indent levels
+  //   "hanging"   - list items continue after their marker
   "soft_wrap_indent": "same",
   // The column at which to soft-wrap lines, for buffers where soft-wrap
   // is enabled. The `editor::Rewrap` action also wraps to this column by

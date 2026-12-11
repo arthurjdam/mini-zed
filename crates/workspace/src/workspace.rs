@@ -2468,6 +2468,10 @@ impl Workspace {
                 {
                     // Reopening an existing workspace - restore its saved bounds
                     (Some(bounds.0), Some(display))
+                } else if cx.update(|cx| cx.active_window().is_some()) {
+                    // Tex opens a window per document; cascade from the active one instead of
+                    // stacking every new window exactly on top of it.
+                    (None, None)
                 } else if let Some((display, bounds)) =
                     persistence::read_default_window_bounds(&kvp)
                 {

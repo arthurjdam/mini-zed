@@ -1,0 +1,32 @@
+// Tex's macOS key bindings. These load after Zed's defaults and before the vim
+// keymap and the user's keymap.json, which both take precedence.
+[
+  {
+    "bindings": {
+      "cmd-n": "tex::NewDocument",
+      "cmd-shift-t": "tex::ReopenClosedWindow",
+      "cmd-`": "tex::CycleWindows",
+      "cmd-~": "tex::CycleWindowsBackward",
+      "cmd-shift-`": "tex::CycleWindowsBackward",
+      "cmd-,": "tex::OpenSettings",
+      "cmd-h": "tex::Hide",
+      "alt-cmd-h": "tex::HideOthers",
+      "cmd-m": "tex::Minimize",
+      "ctrl-cmd-f": "tex::ToggleFullScreen",
+    }
+  },
+  {
+    "context": "Editor && mode == full",
+    "bindings": {
+      "cmd-j": "editor::ScrollCursorCenter",
+      "cmd-alt-f": "buffer_search::DeployReplace",
+    }
+  },
+  {
+    "context": "Editor && mode == full && (extension == md || extension == markdown)",
+    "bindings": {
+      "cmd-b": "markdown::ToggleBold",
+      "cmd-i": "markdown::ToggleItalic"
+    }
+  }
+]
