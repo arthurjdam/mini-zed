@@ -19,7 +19,6 @@ members = [
     "crates/credentials_provider",
     "crates/dap",
     "crates/db",
-    "crates/edit_prediction_types",
     "crates/editor",
     "crates/env_var",
     "crates/extension",
@@ -149,7 +148,6 @@ context_server = { path = "crates/context_server" }
 credentials_provider = { path = "crates/credentials_provider" }
 dap = { path = "crates/dap" }
 db = { path = "crates/db" }
-edit_prediction_types = { path = "crates/edit_prediction_types" }
 editor = { path = "crates/editor" }
 env_var = { path = "crates/env_var" }
 extension = { path = "crates/extension" }
@@ -359,7 +357,6 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
     "objc2-core-foundation",
     "std",
 ] }
-ordered-float = "5"
 palette = { version = "0.7.5", default-features = false, features = ["std"] }
 parking_lot = "0.12.1"
 partial-json-fixer = "0.5.3"

@@ -82,16 +82,11 @@ impl EditorPreview {
             editor.set_input_enabled(false);
             editor.scroll_manager.set_forbid_vertical_scroll(true);
             editor.disable_scrollbars_and_minimap(window, cx);
-            editor.disable_inline_diagnostics();
-            editor.disable_diagnostics(cx);
             editor.disable_expand_excerpt_buttons(cx);
             editor.disable_mouse_wheel_zoom();
             editor.set_show_gutter(editor_settings.gutter.line_numbers, cx); // needed for line numbers
             editor.set_show_line_numbers(editor_settings.gutter.line_numbers, cx);
-            editor.set_show_breakpoints(false, cx);
             editor.set_show_bookmarks(false, cx);
-            editor.set_show_code_actions(false, cx);
-            editor.set_show_runnables(false, cx);
             editor.set_show_git_diff_gutter(false, cx);
             editor.set_show_wrap_guides(false, cx);
             editor.set_show_indent_guides(false, cx);

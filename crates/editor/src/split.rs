@@ -36,9 +36,7 @@ use workspace::{
 
 use crate::{
     Autoscroll, DefaultDiffHunkRenderer, DiffHunkRenderer, Editor, EditorEvent, EditorSettings,
-    ToggleSoftWrap,
-    actions::{DisableBreakpoint, EditLogBreakpoint, EnableBreakpoint, ToggleBreakpoint},
-    display_map::Companion,
+    ToggleSoftWrap, display_map::Companion,
 };
 use zed_actions::OpenSettingsAt;
 
@@ -612,9 +610,6 @@ impl SplittableEditor {
             let mut editor =
                 Editor::for_multibuffer(rhs_multibuffer.clone(), Some(project.clone()), window, cx);
             editor.set_expand_all_diff_hunks(cx);
-            editor.disable_runnables();
-            editor.disable_code_lens(cx);
-            editor.disable_inline_diagnostics();
             editor.set_minimap_visibility(crate::MinimapVisibility::Disabled, window, cx);
             editor.set_diff_hunk_renderer(Some(Arc::new(DefaultDiffHunkRenderer)), cx);
             editor
@@ -738,9 +733,6 @@ impl SplittableEditor {
             editor.set_diff_hunk_action_target(Some(rhs_editor));
             editor.set_delegate_open_excerpts(true);
             editor.set_show_vertical_scrollbar(false, cx);
-            editor.disable_lsp_data();
-            editor.disable_runnables();
-            editor.disable_diagnostics(cx);
             editor.set_minimap_visibility(crate::MinimapVisibility::Disabled, window, cx);
 
             if !enable_mouse_wheel_zoom {
@@ -782,9 +774,6 @@ impl SplittableEditor {
                 }
 
                 EditorEvent::BufferFoldToggled { .. } => {
-                    this.rhs_editor.update(cx, |editor, cx| {
-                        editor.inlay_hint_visibility_changed(cx);
-                    });
                     cx.emit(event.clone());
                 }
                 EditorEvent::OpenExcerptsRequested {
@@ -864,9 +853,6 @@ impl SplittableEditor {
 
         rhs_display_map.update(cx, |dm, cx| {
             dm.set_companion(Some((lhs_display_map, companion.clone())), cx);
-        });
-        self.rhs_editor.update(cx, |editor, cx| {
-            editor.inlay_hint_visibility_changed(cx);
         });
 
         let lhs = self.lhs.as_ref().unwrap();
@@ -1031,78 +1017,6 @@ impl SplittableEditor {
         }
     }
 
-    fn intercept_toggle_breakpoint(
-        &mut self,
-        _: &ToggleBreakpoint,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Only block breakpoint actions when the left (lhs) editor has focus
-        if let Some(lhs) = &self.lhs {
-            if lhs.was_last_focused {
-                cx.stop_propagation();
-            } else {
-                cx.propagate();
-            }
-        } else {
-            cx.propagate();
-        }
-    }
-
-    fn intercept_enable_breakpoint(
-        &mut self,
-        _: &EnableBreakpoint,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Only block breakpoint actions when the left (lhs) editor has focus
-        if let Some(lhs) = &self.lhs {
-            if lhs.was_last_focused {
-                cx.stop_propagation();
-            } else {
-                cx.propagate();
-            }
-        } else {
-            cx.propagate();
-        }
-    }
-
-    fn intercept_disable_breakpoint(
-        &mut self,
-        _: &DisableBreakpoint,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Only block breakpoint actions when the left (lhs) editor has focus
-        if let Some(lhs) = &self.lhs {
-            if lhs.was_last_focused {
-                cx.stop_propagation();
-            } else {
-                cx.propagate();
-            }
-        } else {
-            cx.propagate();
-        }
-    }
-
-    fn intercept_edit_log_breakpoint(
-        &mut self,
-        _: &EditLogBreakpoint,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Only block breakpoint actions when the left (lhs) editor has focus
-        if let Some(lhs) = &self.lhs {
-            if lhs.was_last_focused {
-                cx.stop_propagation();
-            } else {
-                cx.propagate();
-            }
-        } else {
-            cx.propagate();
-        }
-    }
-
     pub fn toggle_soft_wrap(
         &mut self,
         _: &ToggleSoftWrap,
@@ -1157,7 +1071,6 @@ impl SplittableEditor {
             rhs.display_map.update(cx, |dm, cx| {
                 dm.set_companion(None, cx);
             });
-            rhs.inlay_hint_visibility_changed(cx);
         });
         cx.notify();
     }
@@ -2293,10 +2206,6 @@ impl Render for SplittableEditor {
             .on_action(cx.listener(Self::toggle_split))
             .on_action(cx.listener(Self::activate_pane_left))
             .on_action(cx.listener(Self::activate_pane_right))
-            .on_action(cx.listener(Self::intercept_toggle_breakpoint))
-            .on_action(cx.listener(Self::intercept_enable_breakpoint))
-            .on_action(cx.listener(Self::intercept_disable_breakpoint))
-            .on_action(cx.listener(Self::intercept_edit_log_breakpoint))
             .capture_action(cx.listener(Self::toggle_soft_wrap))
             .size_full()
             .child(inner)

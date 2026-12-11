@@ -1,8 +1,8 @@
 use crate::{
-    ActiveDebugLine, Anchor, Autoscroll, BufferSerialization, Capability, Editor, EditorEvent,
-    EditorSettings, ExcerptRange, FormatTarget, MultiBuffer, MultiBufferSnapshot, NavigationData,
-    ReportEditorEvent, RowExt as _, SelectionEffects, ToPoint as _,
-    display_map::{HighlightKey, ToDisplayPoint},
+    Anchor, Autoscroll, BufferSerialization, Capability, Editor, EditorEvent, EditorSettings,
+    ExcerptRange, FormatTarget, MultiBuffer, MultiBufferSnapshot, NavigationData,
+    ReportEditorEvent, SelectionEffects, ToPoint as _,
+    display_map::HighlightKey,
     editor_settings::SeedQuerySetting,
     persistence::{EditorDb, SerializedEditor},
     scroll::{ScrollAnchor, ScrollOffset},
@@ -27,11 +27,8 @@ use language::{
 use lsp::DiagnosticSeverity;
 use multi_buffer::{BufferOffset, MultiBufferOffset, MultiBufferRow, PathKey};
 use project::{
-    File, Project, ProjectItem as _, ProjectPath,
-    git_store::GitStore,
-    lsp_store::{FormatTrigger, LanguageServerShowDocumentRequest},
-    project_settings::ProjectSettings,
-    search::SearchQuery,
+    File, Project, ProjectItem as _, ProjectPath, git_store::GitStore, lsp_store::FormatTrigger,
+    project_settings::ProjectSettings, search::SearchQuery,
 };
 use rope::TextSummary;
 use rpc::proto::{self, update_view};
@@ -47,15 +44,10 @@ use std::{
 };
 use text::{BufferId, BufferSnapshot, OffsetRangeExt, Selection, ToPoint as _};
 use ui::{IconDecorationKind, prelude::*};
-use util::{
-    ResultExt, TryFutureExt, debug_panic,
-    paths::{PathExt, UrlExt as _},
-    rel_path::RelPath,
-};
+use util::{ResultExt, TryFutureExt, debug_panic, paths::PathExt, rel_path::RelPath};
 use workspace::item::{Dedup, ItemSettings, SerializableItem, TabContentParams};
 use workspace::{
-    CollaboratorId, ItemId, ItemNavHistory, OpenOptions, OpenVisible, ToolbarItemLocation, ViewId,
-    Workspace, WorkspaceId,
+    CollaboratorId, ItemId, ItemNavHistory, ToolbarItemLocation, ViewId, Workspace, WorkspaceId,
     invalid_item_view::InvalidItemView,
     item::{FollowableItem, Item, ItemBufferKind, ItemEvent, ProjectItem, SaveOptions},
     searchable::{
@@ -1152,19 +1144,6 @@ impl Item for Editor {
             {
                 self.load_folds_from_db(workspace_id, file_path, window, cx);
             }
-        }
-    }
-
-    fn pane_changed(&mut self, new_pane_id: EntityId, cx: &mut Context<Self>) {
-        if self
-            .highlighted_rows
-            .get(&TypeId::of::<ActiveDebugLine>())
-            .is_some_and(|lines| !lines.is_empty())
-            && let Some(breakpoint_store) = self.breakpoint_store.as_ref()
-        {
-            breakpoint_store.update(cx, |store, _cx| {
-                store.set_active_debug_pane_id(new_pane_id);
-            });
         }
     }
 
@@ -2538,93 +2517,6 @@ fn compute_modified_ranges(
         merged.push(expanded);
     }
     merged
-}
-
-pub(crate) fn handle_lsp_show_document(
-    workspace: &mut Workspace,
-    request: &LanguageServerShowDocumentRequest,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) -> Task<()> {
-    let request = request.clone();
-    if request.external {
-        cx.open_url(request.uri.as_str());
-        request.respond(true);
-        return Task::ready(());
-    }
-    let Ok(abs_path) = request.uri.to_file_path_ext(workspace.path_style(cx)) else {
-        log::error!(
-            "language server requested to show document with unsupported uri {}",
-            request.uri.as_str()
-        );
-        request.respond(false);
-        return Task::ready(());
-    };
-    let active_editor_id = workspace
-        .active_item_as::<Editor>(cx)
-        .map(|editor| editor.entity_id());
-    let open_task = workspace.open_abs_path(
-        abs_path,
-        OpenOptions {
-            visible: Some(OpenVisible::None),
-            focus: Some(request.take_focus),
-            ..OpenOptions::default()
-        },
-        window,
-        cx,
-    );
-    cx.spawn_in(window, async move |_, cx| {
-        let success = match open_task.await {
-            Ok(item) => match item.downcast::<Editor>().zip(request.selection) {
-                Some((editor, selection)) => editor
-                    .update_in(cx, |editor, window, cx| {
-                        let display_snapshot = editor.display_snapshot(cx);
-                        let buffer_snapshot = display_snapshot.buffer_snapshot();
-                        let range = language::range_from_lsp(selection);
-                        let start = buffer_snapshot.point_utf16_to_offset(
-                            buffer_snapshot.clip_point_utf16(range.start, Bias::Left),
-                        );
-                        let end = buffer_snapshot.point_utf16_to_offset(
-                            buffer_snapshot.clip_point_utf16(range.end, Bias::Left),
-                        );
-                        let target_on_screen = active_editor_id == Some(cx.entity_id())
-                            && editor.visible_line_count().is_some_and(|visible_lines| {
-                                let scroll_top = editor
-                                    .scroll_manager
-                                    .scroll_position(&display_snapshot, cx)
-                                    .y;
-                                let scroll_bottom = scroll_top + visible_lines;
-                                let start_row =
-                                    start.to_display_point(&display_snapshot).row().as_f64();
-                                let end_row =
-                                    end.to_display_point(&display_snapshot).row().as_f64();
-                                start_row >= scroll_top
-                                    && start_row < scroll_bottom
-                                    && end_row >= scroll_top
-                                    && end_row < scroll_bottom
-                            });
-                        let autoscroll = if target_on_screen {
-                            Autoscroll::fit()
-                        } else {
-                            Autoscroll::center()
-                        };
-                        editor.change_selections(
-                            SelectionEffects::scroll(autoscroll),
-                            window,
-                            cx,
-                            |selections| selections.select_ranges([start..end]),
-                        );
-                    })
-                    .is_ok(),
-                None => true,
-            },
-            Err(error) => {
-                log::error!("failed to show document for a language server: {error:#}");
-                false
-            }
-        };
-        request.respond(success);
-    })
 }
 
 #[cfg(test)]

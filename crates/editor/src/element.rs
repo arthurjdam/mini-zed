@@ -7,31 +7,23 @@ pub use header::file_status_label_color;
 pub(crate) use header::{header_jump_data, render_buffer_header};
 
 use crate::{
-    BUFFER_HEADER_PADDING, BlockId, ChunkRendererContext, ChunkReplacement, CodeActionSource,
-    ConflictsOurs, ConflictsOursMarker, ConflictsOuter, ConflictsTheirs, ConflictsTheirsMarker,
-    CursorShape, CustomBlockId, DisplayDiffHunk, DisplayPoint, DisplayRow, EditDisplayMode,
-    EditPrediction, Editor, EditorMode, EditorSettings, EditorSnapshot, EditorStyle,
-    FILE_HEADER_HEIGHT, FocusedBlock, GutterDimensions, HalfPageDown, HalfPageUp, HandleInput,
-    HoveredCursor, InlayHintRefreshReason, LineDown, LineHighlight, LineUp, MAX_LINE_LEN,
+    BUFFER_HEADER_PADDING, BlockId, ChunkRendererContext, ChunkReplacement, ConflictsOurs,
+    ConflictsOursMarker, ConflictsOuter, ConflictsTheirs, ConflictsTheirsMarker, CursorShape,
+    CustomBlockId, DisplayDiffHunk, DisplayPoint, DisplayRow, Editor, EditorMode, EditorSettings,
+    EditorSnapshot, EditorStyle, FILE_HEADER_HEIGHT, FocusedBlock, GutterDimensions, HalfPageDown,
+    HalfPageUp, HandleInput, HoveredCursor, LineDown, LineHighlight, LineUp, MAX_LINE_LEN,
     MINIMAP_FONT_SIZE, PageDown, PageUp, Point, RowExt, RowRangeExt, Selection, SelectionDragState,
-    SizingBehavior, SoftWrap, ToPoint,
-    code_context_menus::{CodeActionsMenu, MENU_ASIDE_MAX_WIDTH, MENU_ASIDE_MIN_WIDTH, MENU_GAP},
-    column_pixels,
+    SizingBehavior, SoftWrap, ToPoint, column_pixels,
     cursor_animation::{CursorViewport, LogicalCursorPosition, animated_corners_overlap_target},
     display_map::{
         Block, BlockContext, BlockStyle, ChunkRendererId, DisplaySnapshot, EditorMargins,
         HighlightKey, HighlightedChunk, ToDisplayPoint,
     },
     editor_settings::{
-        CurrentLineHighlight, DocumentColorsRenderMode, GitGutterWidth, Minimap, MinimapThumb,
-        MinimapThumbBorder, ScrollBeyondLastLine, ScrollbarAxes, ScrollbarDiagnostics, ShowMinimap,
+        CurrentLineHighlight, GitGutterWidth, Minimap, MinimapThumb, MinimapThumbBorder,
+        ScrollBeyondLastLine, ScrollbarAxes, ScrollbarDiagnostics, ShowMinimap,
     },
     git::blame::{BlameRenderer, GitBlame, GlobalBlameRenderer},
-    hover_popover::{
-        self, HOVER_POPOVER_GAP, MIN_POPOVER_CHARACTER_WIDTH, MIN_POPOVER_LINE_HEIGHT,
-        POPOVER_RIGHT_OFFSET,
-    },
-    inlay_hint_settings,
     scroll::{
         ActiveScrollbarState, ScrollOffset, ScrollPixelOffset, ScrollbarThumbState,
         scroll_amount::ScrollAmount,
@@ -48,9 +40,9 @@ use gpui::{
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, InteractiveElement, IntoElement, IsZero,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad,
     ParentElement, Pixels, ScaledPixels, ScrollHandle, ShapedLine, SharedString, Size,
-    StatefulInteractiveElement, Style, Styled, StyledText, TaskExt, TextAlign, TextRun,
-    TextStyleRefinement, UnderlineStyle, WeakEntity, Window, WindowBackgroundAppearance, div, fill,
-    outline, pattern_slash, point, px, quad, relative, size, solid_background, transparent_black,
+    StatefulInteractiveElement, Style, Styled, StyledText, TextAlign, TextRun, TextStyleRefinement,
+    UnderlineStyle, WeakEntity, Window, WindowBackgroundAppearance, div, fill, outline,
+    pattern_slash, point, px, quad, relative, size, solid_background, transparent_black,
     underline_y_offset,
 };
 use itertools::Itertools;
@@ -64,10 +56,7 @@ use multi_buffer::{
     MultiBufferRow, MultiBufferSnapshot, RowInfo, ToOffset,
 };
 
-use project::{
-    debugger::breakpoint_store::{Breakpoint, BreakpointSessionState},
-    project_settings::{InlineBlameLocation, ProjectSettings},
-};
+use project::project_settings::{InlineBlameLocation, ProjectSettings};
 use settings::{
     GitGutterSetting, GitHunkStyleSetting, IndentGuideBackgroundColoring, IndentGuideColoring,
     Settings,
@@ -88,9 +77,8 @@ use std::{
 use sum_tree::Bias;
 use text::{BufferId, ToPoint as _};
 use theme::{ActiveTheme, Appearance, PlayerColor};
-use theme_settings::BufferLineHeight;
 use ui::utils::ensure_minimum_contrast;
-use ui::{ButtonLike, POPOVER_Y_PADDING, Tooltip, prelude::*, scrollbars::ShowScrollbar};
+use ui::{ButtonLike, Tooltip, prelude::*, scrollbars::ShowScrollbar};
 use unicode_segmentation::UnicodeSegmentation;
 use util::{ResultExt, debug_panic};
 use workspace::{
@@ -102,12 +90,9 @@ use workspace::{
 #[derive(Clone, Copy, Default)]
 struct LineHighlightSpec {
     selection: bool,
-    breakpoint: bool,
-    _active_stack_frame: bool,
 }
 
 enum LineNumberStyle {
-    Breakpoint,
     DiffAdded,
     DiffDeleted,
     Active,
@@ -115,23 +100,17 @@ enum LineNumberStyle {
 }
 
 impl LineNumberStyle {
-    fn new(is_active: bool, is_breakpoint: bool, diff_status: Option<DiffHunkStatus>) -> Self {
-        match (
-            is_active,
-            is_breakpoint,
-            diff_status.map(|status| status.kind),
-        ) {
-            (_, true, _) => Self::Breakpoint,
-            (true, _, _) => Self::Active,
-            (_, _, Some(DiffHunkStatusKind::Added)) => Self::DiffAdded,
-            (_, _, Some(DiffHunkStatusKind::Deleted)) => Self::DiffDeleted,
-            (_, _, _) => Self::Inactive,
+    fn new(is_active: bool, diff_status: Option<DiffHunkStatus>) -> Self {
+        match (is_active, diff_status.map(|status| status.kind)) {
+            (true, _) => Self::Active,
+            (_, Some(DiffHunkStatusKind::Added)) => Self::DiffAdded,
+            (_, Some(DiffHunkStatusKind::Deleted)) => Self::DiffDeleted,
+            (_, _) => Self::Inactive,
         }
     }
 
     fn color(self, colors: &theme::ThemeColors) -> Hsla {
         match self {
-            Self::Breakpoint => colors.debugger_accent,
             Self::DiffAdded => colors.version_control_added,
             Self::DiffDeleted => colors.version_control_deleted,
             Self::Active => colors.editor_active_line_number,
@@ -387,16 +366,6 @@ impl EditorElement {
             }
         });
 
-        crate::rust_analyzer_ext::apply_related_actions(editor, window, cx);
-        crate::clangd_ext::apply_related_actions(editor, window, cx);
-        crate::emmet_ext::apply_related_actions(editor, window, cx);
-
-        if editor.read(cx).pending_inline_input().is_some() {
-            register_action(editor, window, |editor, _: &menu::Confirm, window, cx| {
-                editor.confirm_inline_input(window, cx);
-            });
-        }
-
         register_action(editor, window, Editor::open_context_menu);
         register_action(editor, window, Editor::move_left);
         register_action(editor, window, Editor::move_right);
@@ -410,10 +379,6 @@ impl EditorElement {
         register_action(editor, window, Editor::select_page_up);
         register_action(editor, window, Editor::cancel);
         register_action(editor, window, Editor::blame_hover);
-        register_action(editor, window, Editor::debugger_hover_expand_selected);
-        register_action(editor, window, Editor::debugger_hover_collapse_selected);
-        register_action(editor, window, Editor::debugger_hover_select_next);
-        register_action(editor, window, Editor::debugger_hover_select_previous);
         register_action(editor, window, Editor::next_snippet_tabstop);
         register_action(editor, window, Editor::previous_snippet_tabstop);
         register_action(editor, window, Editor::copy);
@@ -522,55 +487,8 @@ impl EditorElement {
             register_action(editor, window, Editor::expand_excerpts_up);
             register_action(editor, window, Editor::expand_excerpts_down);
         }
-        register_action(editor, window, Editor::go_to_diagnostic);
-        register_action(editor, window, Editor::go_to_prev_diagnostic);
         register_action(editor, window, Editor::go_to_next_hunk);
         register_action(editor, window, Editor::go_to_prev_hunk);
-        register_action(editor, window, Editor::go_to_next_document_highlight);
-        register_action(editor, window, Editor::go_to_prev_document_highlight);
-        if editor.read(cx).lsp_data_enabled() {
-            register_action(editor, window, Editor::open_definition_locations);
-        }
-        register_action(editor, window, |editor, action, window, cx| {
-            editor
-                .go_to_definition(action, window, cx)
-                .detach_and_log_err(cx);
-        });
-        register_action(editor, window, |editor, action, window, cx| {
-            editor
-                .go_to_definition_split(action, window, cx)
-                .detach_and_log_err(cx);
-        });
-        register_action(editor, window, |editor, action, window, cx| {
-            editor
-                .go_to_declaration(action, window, cx)
-                .detach_and_log_err(cx);
-        });
-        register_action(editor, window, |editor, action, window, cx| {
-            editor
-                .go_to_declaration_split(action, window, cx)
-                .detach_and_log_err(cx);
-        });
-        register_action(editor, window, |editor, action, window, cx| {
-            editor
-                .go_to_implementation(action, window, cx)
-                .detach_and_log_err(cx);
-        });
-        register_action(editor, window, |editor, action, window, cx| {
-            editor
-                .go_to_implementation_split(action, window, cx)
-                .detach_and_log_err(cx);
-        });
-        register_action(editor, window, |editor, action, window, cx| {
-            editor
-                .go_to_type_definition(action, window, cx)
-                .detach_and_log_err(cx);
-        });
-        register_action(editor, window, |editor, action, window, cx| {
-            editor
-                .go_to_type_definition_split(action, window, cx)
-                .detach_and_log_err(cx);
-        });
         register_action(editor, window, Editor::open_url);
         register_action(editor, window, Editor::open_selected_filename);
         register_action(editor, window, Editor::fold);
@@ -598,9 +516,6 @@ impl EditorElement {
         register_action(editor, window, Editor::set_mark);
         register_action(editor, window, Editor::save_location);
         register_action(editor, window, Editor::swap_selection_ends);
-        register_action(editor, window, Editor::show_completions);
-        register_action(editor, window, Editor::show_word_completions);
-        register_action(editor, window, Editor::toggle_code_actions);
         register_action(editor, window, Editor::open_excerpts);
         register_action(editor, window, Editor::open_excerpts_in_split);
         register_action(editor, window, Editor::toggle_soft_wrap);
@@ -609,24 +524,9 @@ impl EditorElement {
         register_action(editor, window, Editor::toggle_line_numbers);
         register_action(editor, window, Editor::toggle_relative_line_numbers);
         register_action(editor, window, Editor::toggle_indent_guides);
-        register_action(editor, window, Editor::toggle_inline_values);
-        register_action(editor, window, Editor::toggle_edit_predictions);
-        if editor.read(cx).lsp_data_enabled() {
-            register_action(editor, window, Editor::toggle_inlay_hints);
-            if editor.read(cx).can_accept_inlay_hint(cx) {
-                register_action(editor, window, Editor::accept_inlay_hint);
-            }
-            register_action(editor, window, Editor::toggle_code_lens_action);
-            register_action(editor, window, Editor::toggle_semantic_highlights);
-            register_action(editor, window, Editor::toggle_diagnostics);
-        }
-        if editor.read(cx).inline_diagnostics_enabled() {
-            register_action(editor, window, Editor::toggle_inline_diagnostics);
-        }
         if editor.read(cx).supports_minimap(cx) {
             register_action(editor, window, Editor::toggle_minimap);
         }
-        register_action(editor, window, hover_popover::hover);
         register_action(editor, window, Editor::reveal_in_finder);
         register_action(editor, window, Editor::copy_path);
         register_action(editor, window, Editor::copy_relative_path);
@@ -666,48 +566,17 @@ impl EditorElement {
         register_action(editor, window, Editor::cancel_edit_review_comment_action);
         register_action(editor, window, Editor::go_to_previous_change);
         register_action(editor, window, Editor::go_to_next_change);
-        register_action(editor, window, Editor::go_to_prev_reference);
-        register_action(editor, window, Editor::go_to_next_reference);
         register_action(editor, window, Editor::go_to_previous_symbol);
         register_action(editor, window, Editor::go_to_next_symbol);
-        register_action(editor, window, Editor::restart_language_server);
-        register_action(editor, window, Editor::stop_language_server);
         register_action(editor, window, Editor::show_character_palette);
-        register_action(editor, window, |editor, action, window, cx| {
-            if let Some(task) = editor.compose_completion(action, window, cx) {
-                editor.detach_and_notify_err(task, window, cx);
-            } else {
-                cx.propagate();
-            }
-        });
-        register_action(editor, window, |editor, action, window, cx| {
-            if let Some(task) = editor.find_all_references(action, window, cx) {
-                task.detach_and_log_err(cx);
-            } else {
-                cx.propagate();
-            }
-        });
-        register_action(editor, window, Editor::show_signature_help);
-        register_action(editor, window, Editor::signature_help_prev);
-        register_action(editor, window, Editor::signature_help_next);
-        register_action(editor, window, Editor::show_edit_prediction);
-        register_action(editor, window, Editor::context_menu_first);
-        register_action(editor, window, Editor::context_menu_prev);
-        register_action(editor, window, Editor::context_menu_next);
-        register_action(editor, window, Editor::context_menu_last);
         register_action(editor, window, Editor::display_cursor_names);
         register_action(editor, window, Editor::open_active_item_in_terminal);
-        register_action(editor, window, Editor::spawn_nearest_task);
         register_action(editor, window, Editor::open_selections_in_multibuffer);
         register_action(editor, window, Editor::toggle_bookmark);
         register_action(editor, window, Editor::toggle_bookmark_with_label);
         register_action(editor, window, Editor::edit_bookmark);
         register_action(editor, window, Editor::go_to_next_bookmark);
         register_action(editor, window, Editor::go_to_previous_bookmark);
-        register_action(editor, window, Editor::toggle_breakpoint);
-        register_action(editor, window, Editor::edit_log_breakpoint);
-        register_action(editor, window, Editor::enable_breakpoint);
-        register_action(editor, window, Editor::disable_breakpoint);
         register_action(editor, window, Editor::toggle_read_only);
         register_action(editor, window, Editor::reload_file);
 
@@ -777,9 +646,6 @@ impl EditorElement {
             register_action(editor, window, Editor::toggle_markdown_bold);
             register_action(editor, window, Editor::toggle_markdown_italic);
             register_action(editor, window, Editor::unwrap_syntax_node);
-            register_action(editor, window, Editor::accept_next_word_edit_prediction);
-            register_action(editor, window, Editor::accept_next_line_edit_prediction);
-            register_action(editor, window, Editor::accept_edit_prediction);
             register_action(editor, window, Editor::restore_file);
             register_action(editor, window, Editor::git_restore);
             register_action(editor, window, Editor::restore_and_next);
@@ -801,71 +667,6 @@ impl EditorElement {
                     editor.handle_input(text, window, cx);
                 },
             );
-            register_action(editor, window, |editor, action, window, cx| {
-                if let Some(task) = editor.format(action, window, cx) {
-                    editor.detach_and_notify_err(task, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            });
-            if editor.read(cx).can_format_selections(cx) {
-                register_action(editor, window, |editor, action, window, cx| {
-                    if let Some(task) = editor.format_selections(action, window, cx) {
-                        editor.detach_and_notify_err(task, window, cx);
-                    } else {
-                        cx.propagate();
-                    }
-                });
-            }
-            register_action(editor, window, |editor, action, window, cx| {
-                if let Some(task) = editor.organize_imports(action, window, cx) {
-                    editor.detach_and_notify_err(task, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            });
-            register_action(editor, window, |editor, action, window, cx| {
-                if let Some(task) = editor.confirm_completion(action, window, cx) {
-                    editor.detach_and_notify_err(task, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            });
-            register_action(editor, window, |editor, action, window, cx| {
-                if let Some(task) = editor.confirm_completion_replace(action, window, cx) {
-                    editor.detach_and_notify_err(task, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            });
-            register_action(editor, window, |editor, action, window, cx| {
-                if let Some(task) = editor.confirm_completion_insert(action, window, cx) {
-                    editor.detach_and_notify_err(task, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            });
-            register_action(editor, window, |editor, action, window, cx| {
-                if let Some(task) = editor.confirm_code_action(action, window, cx) {
-                    editor.detach_and_notify_err(task, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            });
-            register_action(editor, window, |editor, action, window, cx| {
-                if let Some(task) = editor.rename(action, window, cx) {
-                    editor.detach_and_notify_err(task, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            });
-            register_action(editor, window, |editor, action, window, cx| {
-                if let Some(task) = editor.confirm_rename(action, window, cx) {
-                    editor.detach_and_notify_err(task, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            });
         }
     }
 
@@ -878,29 +679,6 @@ impl EditorElement {
                     return;
                 }
                 editor.update(cx, |editor, cx| {
-                    let inlay_hint_settings = inlay_hint_settings(
-                        editor.selections.newest_anchor().head(),
-                        &editor.buffer.read(cx).snapshot(cx),
-                        cx,
-                    );
-
-                    if let Some(inlay_modifiers) = inlay_hint_settings
-                        .toggle_on_modifiers_press
-                        .as_ref()
-                        .filter(|modifiers| modifiers.modified())
-                    {
-                        editor.refresh_inlay_hints(
-                            InlayHintRefreshReason::ModifiersChanged(
-                                inlay_modifiers == &event.modifiers,
-                            ),
-                            cx,
-                        );
-                    }
-
-                    if editor.hover_state.focused(window, cx) {
-                        return;
-                    }
-
                     editor.handle_modifiers_changed(event.modifiers, &position_map, window, cx);
                 })
             }
@@ -1945,237 +1723,6 @@ impl EditorElement {
         display_hunks
     }
 
-    fn layout_inline_diagnostics(
-        &self,
-        line_layouts: &[LineWithInvisibles],
-        crease_trailers: &[Option<CreaseTrailerLayout>],
-        row_block_types: &HashMap<DisplayRow, bool>,
-        content_origin: gpui::Point<Pixels>,
-        scroll_position: gpui::Point<ScrollOffset>,
-        scroll_pixel_position: gpui::Point<ScrollPixelOffset>,
-        edit_prediction_popover_origin: Option<gpui::Point<Pixels>>,
-        start_row: DisplayRow,
-        end_row: DisplayRow,
-        line_height: Pixels,
-        em_width: Pixels,
-        style: &EditorStyle,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> HashMap<DisplayRow, AnyElement> {
-        let max_severity = match self
-            .editor
-            .read(cx)
-            .inline_diagnostics_enabled()
-            .then(|| {
-                ProjectSettings::get_global(cx)
-                    .diagnostics
-                    .inline
-                    .max_severity
-                    .unwrap_or_else(|| self.editor.read(cx).diagnostics_max_severity)
-                    .into_lsp()
-            })
-            .flatten()
-        {
-            Some(max_severity) => max_severity,
-            None => return HashMap::default(),
-        };
-
-        let active_diagnostics_group = self.editor.read(cx).active_diagnostic_group_id();
-
-        let diagnostics_by_rows = self.editor.update(cx, |editor, cx| {
-            let snapshot = editor.snapshot(window, cx);
-            editor
-                .inline_diagnostics
-                .iter()
-                .filter(|(_, diagnostic)| diagnostic.severity <= max_severity)
-                .filter(|(_, diagnostic)| match active_diagnostics_group {
-                    Some(active_diagnostics_group) => {
-                        // Active diagnostics are all shown in the editor already, no need to display them inline
-                        diagnostic.group_id != active_diagnostics_group
-                    }
-                    None => true,
-                })
-                .map(|(point, diag)| (point.to_display_point(&snapshot), diag.clone()))
-                .skip_while(|(point, _)| point.row() < start_row)
-                .take_while(|(point, _)| point.row() < end_row)
-                .filter(|(point, _)| !row_block_types.contains_key(&point.row()))
-                .fold(HashMap::default(), |mut acc, (point, diagnostic)| {
-                    acc.entry(point.row())
-                        .or_insert_with(Vec::new)
-                        .push(diagnostic);
-                    acc
-                })
-        });
-
-        if diagnostics_by_rows.is_empty() {
-            return HashMap::default();
-        }
-
-        let severity_to_color = |sev: &lsp::DiagnosticSeverity| match sev {
-            &lsp::DiagnosticSeverity::ERROR => Color::Error,
-            &lsp::DiagnosticSeverity::WARNING => Color::Warning,
-            &lsp::DiagnosticSeverity::INFORMATION => Color::Info,
-            &lsp::DiagnosticSeverity::HINT => Color::Hint,
-            _ => Color::Error,
-        };
-
-        let padding = ProjectSettings::get_global(cx).diagnostics.inline.padding as f32 * em_width;
-        let min_x = column_pixels(
-            &self.style,
-            ProjectSettings::get_global(cx)
-                .diagnostics
-                .inline
-                .min_column as usize,
-            window,
-        );
-
-        let mut elements = HashMap::default();
-        for (row, mut diagnostics) in diagnostics_by_rows {
-            diagnostics.sort_by_key(|diagnostic| {
-                (
-                    diagnostic.severity,
-                    std::cmp::Reverse(diagnostic.is_primary),
-                    diagnostic.start.row,
-                    diagnostic.start.column,
-                )
-            });
-
-            let Some(diagnostic_to_render) = diagnostics
-                .iter()
-                .find(|diagnostic| diagnostic.is_primary)
-                .or_else(|| diagnostics.first())
-            else {
-                continue;
-            };
-
-            let pos_y = content_origin.y + line_height * (row.0 as f64 - scroll_position.y) as f32;
-
-            let window_ix = row.0.saturating_sub(start_row.0) as usize;
-            let pos_x = {
-                let crease_trailer_layout = &crease_trailers[window_ix];
-                let line_layout = &line_layouts[window_ix];
-
-                let line_end = if let Some(crease_trailer) = crease_trailer_layout {
-                    crease_trailer.bounds.right()
-                } else {
-                    Pixels::from(
-                        ScrollPixelOffset::from(content_origin.x + line_layout.width)
-                            - scroll_pixel_position.x,
-                    )
-                };
-
-                let padded_line = line_end + padding;
-                let min_start = Pixels::from(
-                    ScrollPixelOffset::from(content_origin.x + min_x) - scroll_pixel_position.x,
-                );
-
-                cmp::max(padded_line, min_start)
-            };
-
-            let behind_edit_prediction_popover = edit_prediction_popover_origin
-                .as_ref()
-                .is_some_and(|edit_prediction_popover_origin| {
-                    (pos_y..pos_y + line_height).contains(&edit_prediction_popover_origin.y)
-                });
-            let opacity = if behind_edit_prediction_popover {
-                0.5
-            } else {
-                1.0
-            };
-
-            let mut element = h_flex()
-                .id(("diagnostic", row.0))
-                .h(line_height)
-                .w_full()
-                .px_1()
-                .rounded_xs()
-                .opacity(opacity)
-                .bg(severity_to_color(&diagnostic_to_render.severity)
-                    .color(cx)
-                    .opacity(0.05))
-                .text_color(severity_to_color(&diagnostic_to_render.severity).color(cx))
-                .text_sm()
-                .font(style.text.font())
-                .child(diagnostic_to_render.message.clone())
-                .into_any();
-
-            element.prepaint_as_root(point(pos_x, pos_y), AvailableSpace::min_size(), window, cx);
-
-            elements.insert(row, element);
-        }
-
-        elements
-    }
-
-    fn layout_inline_code_actions(
-        &self,
-        display_point: DisplayPoint,
-        content_origin: gpui::Point<Pixels>,
-        scroll_position: gpui::Point<ScrollOffset>,
-        scroll_pixel_position: gpui::Point<ScrollPixelOffset>,
-        line_height: Pixels,
-        snapshot: &EditorSnapshot,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        // Don't show code actions in split diff view
-        if self.split_side.is_some() {
-            return None;
-        }
-
-        if !snapshot
-            .show_code_actions
-            .unwrap_or(EditorSettings::get_global(cx).inline_code_actions)
-        {
-            return None;
-        }
-
-        let icon_size = ui::IconSize::XSmall;
-        let mut button = self.editor.update(cx, |editor, cx| {
-            if !editor.has_available_code_actions_for_selection() {
-                return None;
-            }
-            let active = editor
-                .context_menu
-                .borrow()
-                .as_ref()
-                .and_then(|menu| {
-                    if let crate::CodeContextMenu::CodeActions(CodeActionsMenu {
-                        deployed_from,
-                        ..
-                    }) = menu
-                    {
-                        deployed_from.as_ref()
-                    } else {
-                        None
-                    }
-                })
-                .is_some_and(|source| matches!(source, CodeActionSource::Indicator(..)));
-            Some(editor.render_inline_code_actions(icon_size, display_point.row(), active, cx))
-        })?;
-
-        let buffer_point = display_point.to_point(&snapshot.display_snapshot);
-        let new_display_row = snapshot.display_row_for_inline_code_action(buffer_point)?;
-
-        let start_y = content_origin.y
-            + (((new_display_row.as_f64() - scroll_position.y) as f32) * line_height)
-            + (line_height / 2.0)
-            - (icon_size.square(window, cx) / 2.);
-        let start_x = (ScrollPixelOffset::from(content_origin.x) - scroll_pixel_position.x
-            + ScrollPixelOffset::from(window.rem_size() * 0.1))
-        .into();
-
-        let absolute_offset = gpui::point(start_x, start_y);
-        button.layout_as_root(gpui::AvailableSpace::min_size(), window, cx);
-        button.prepaint_as_root(
-            absolute_offset,
-            gpui::AvailableSpace::min_size(),
-            window,
-            cx,
-        );
-        Some(button)
-    }
-
     fn layout_inline_blame(
         &self,
         display_row: DisplayRow,
@@ -2200,19 +1747,7 @@ impl EditorElement {
         let editor = self.editor.read(cx);
         let blame = editor.blame.clone()?;
         let padding = {
-            const INLINE_ACCEPT_SUGGESTION_EM_WIDTHS: f32 = 14.;
-
-            let mut padding = ProjectSettings::get_global(cx).git.inline_blame.padding as f32;
-
-            if let Some(edit_prediction) = editor.active_edit_prediction.as_ref()
-                && let EditPrediction::Edit {
-                    display_mode: EditDisplayMode::TabAccept,
-                    ..
-                } = &edit_prediction.completion
-            {
-                padding += INLINE_ACCEPT_SUGGESTION_EM_WIDTHS
-            }
-
+            let padding = ProjectSettings::get_global(cx).git.inline_blame.padding as f32;
             padding * em_width
         };
 
@@ -2646,62 +2181,6 @@ impl EditorElement {
         })
     }
 
-    fn layout_gutter_hover_button(
-        &self,
-        gutter: &Gutter,
-        position: Anchor,
-        row: DisplayRow,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        if self.split_side == Some(SplitSide::Left) {
-            return None;
-        }
-
-        self.editor.update(cx, |editor, cx| {
-            gutter.layout_item_skipping_folds(
-                row,
-                |cx, window| {
-                    editor
-                        .render_gutter_hover_button(position, row, window, cx)
-                        .into_any_element()
-                },
-                window,
-                cx,
-            )
-        })
-    }
-
-    fn layout_breakpoints(
-        &self,
-        gutter: &Gutter,
-        breakpoints: &HashMap<DisplayRow, (Anchor, Breakpoint, Option<BreakpointSessionState>)>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Vec<AnyElement> {
-        if self.split_side == Some(SplitSide::Left) {
-            return Vec::new();
-        }
-
-        self.editor.update(cx, |editor, cx| {
-            breakpoints
-                .iter()
-                .filter_map(|(row, (text_anchor, bp, state))| {
-                    gutter.layout_item_skipping_folds(
-                        *row,
-                        |cx, _| {
-                            editor
-                                .render_breakpoint(*text_anchor, *row, &bp, *state, cx)
-                                .into_any_element()
-                        },
-                        window,
-                        cx,
-                    )
-                })
-                .collect_vec()
-        })
-    }
-
     fn should_render_diff_review_button(
         &self,
         range: Range<DisplayRow>,
@@ -2743,71 +2222,6 @@ impl EditorElement {
 
         let buffer_row = row_info.and_then(|info| info.buffer_row);
         Some((display_row, buffer_row))
-    }
-
-    fn layout_run_indicators(
-        &self,
-        gutter: &Gutter,
-        run_indicators: &HashSet<DisplayRow>,
-        breakpoints: &HashMap<DisplayRow, (Anchor, Breakpoint, Option<BreakpointSessionState>)>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Vec<AnyElement> {
-        if self.split_side == Some(SplitSide::Left) {
-            return Vec::new();
-        }
-
-        self.editor.update(cx, |editor, cx| {
-            let active_task_indicator_row =
-                // TODO: add edit button on the right side of each row in the context menu
-                if let Some(crate::CodeContextMenu::CodeActions(CodeActionsMenu {
-                    deployed_from,
-                    actions,
-                    ..
-                })) = editor.context_menu.borrow().as_ref()
-                {
-                    actions
-                        .tasks()
-                        .map(|tasks| tasks.position.to_display_point(gutter.snapshot).row())
-                        .or_else(|| match deployed_from {
-                            Some(CodeActionSource::Indicator(row)) => Some(*row),
-                            _ => None,
-                        })
-                } else {
-                    None
-                };
-
-            run_indicators
-                .iter()
-                .filter_map(|display_row| {
-                    let task_status = gutter
-                        .row_infos
-                        .get((display_row.0.saturating_sub(gutter.range.start.0)) as usize)
-                        .and_then(|row_info| Some((row_info.buffer_id?, row_info.buffer_row?)))
-                        .and_then(|(buffer_id, buffer_row)| {
-                            editor.runnable_task_status(buffer_id, buffer_row)
-                        });
-
-                    gutter.layout_item(
-                        *display_row,
-                        |cx, _| {
-                            editor
-                                .render_run_indicator(
-                                    &self.style,
-                                    Some(*display_row) == active_task_indicator_row,
-                                    breakpoints.get(&display_row).map(|(anchor, _, _)| *anchor),
-                                    task_status,
-                                    *display_row,
-                                    cx,
-                                )
-                                .into_any_element()
-                        },
-                        window,
-                        cx,
-                    )
-                })
-                .collect_vec()
-        })
     }
 
     fn layout_expand_toggles(
@@ -2958,10 +2372,8 @@ impl EditorElement {
                 let number = relative_number.unwrap_or(&non_relative_number);
                 write!(&mut line_number, "{number}").unwrap();
 
-                let spec = active_rows.get(&display_row);
                 let color = LineNumberStyle::new(
-                    spec.is_some(),
-                    spec.is_some_and(|spec| spec.breakpoint),
+                    active_rows.contains_key(&display_row),
                     row_info.diff_status,
                 )
                 .color(cx.theme().colors());
@@ -3282,10 +2694,8 @@ impl EditorElement {
                 })
                 .collect()
         } else {
-            let use_tree_sitter = !snapshot.semantic_tokens_enabled
-                || snapshot.use_tree_sitter_for_syntax(rows.start, cx);
             let language_aware = LanguageAwareStyling {
-                tree_sitter: use_tree_sitter,
+                tree_sitter: true,
                 diagnostics: snapshot.display_snapshot.diagnostics_visible(),
             };
             let chunks = snapshot.highlighted_chunks(rows.clone(), language_aware, style);
@@ -3955,818 +3365,6 @@ impl EditorElement {
         }
     }
 
-    fn layout_cursor_popovers(
-        &self,
-        line_height: Pixels,
-        text_hitbox: &Hitbox,
-        content_origin: gpui::Point<Pixels>,
-        right_margin: Pixels,
-        start_row: DisplayRow,
-        scroll_pixel_position: gpui::Point<ScrollPixelOffset>,
-        line_layouts: &[LineWithInvisibles],
-        cursor: DisplayPoint,
-        cursor_point: Point,
-        style: &EditorStyle,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<ContextMenuLayout> {
-        let mut min_menu_height = Pixels::ZERO;
-        let mut max_menu_height = Pixels::ZERO;
-        let mut height_above_menu = Pixels::ZERO;
-        let mut edit_prediction_popover_visible = false;
-        let mut context_menu_visible = false;
-
-        {
-            let editor = self.editor.read(cx);
-            if editor.edit_prediction_visible_in_cursor_popover(editor.has_active_edit_prediction())
-            {
-                height_above_menu +=
-                    editor.edit_prediction_cursor_popover_height() + POPOVER_Y_PADDING;
-                edit_prediction_popover_visible = true;
-            }
-
-            if editor.context_menu_visible()
-                && let Some(crate::ContextMenuOrigin::Cursor) = editor.context_menu_origin()
-            {
-                min_menu_height += line_height * *editor.context_menu_entry_range.start() as f32
-                    + POPOVER_Y_PADDING;
-                max_menu_height +=
-                    line_height * *editor.context_menu_entry_range.end() as f32 + POPOVER_Y_PADDING;
-                context_menu_visible = true;
-            }
-        }
-
-        let visible = edit_prediction_popover_visible || context_menu_visible;
-        if !visible {
-            return None;
-        }
-
-        let cursor_row_layout = &line_layouts[cursor.row().minus(start_row) as usize];
-        let target_position = content_origin
-            + gpui::Point {
-                x: cmp::max(
-                    px(0.),
-                    Pixels::from(
-                        ScrollPixelOffset::from(
-                            cursor_row_layout.x_for_index(cursor.column() as usize),
-                        ) - scroll_pixel_position.x,
-                    ),
-                ),
-                y: cmp::max(
-                    px(0.),
-                    Pixels::from(
-                        cursor.row().next_row().as_f64() * ScrollPixelOffset::from(line_height)
-                            - scroll_pixel_position.y,
-                    ),
-                ),
-            };
-
-        let viewport_bounds =
-            Bounds::new(Default::default(), window.viewport_size()).extend(Edges {
-                right: -right_margin - MENU_GAP,
-                ..Default::default()
-            });
-
-        let min_height = height_above_menu + min_menu_height;
-        let max_height = height_above_menu + max_menu_height;
-        let (laid_out_popovers, y_flipped) = self.layout_popovers_above_or_below_line(
-            target_position,
-            line_height,
-            min_height,
-            max_height,
-            text_hitbox,
-            viewport_bounds,
-            window,
-            cx,
-            |height, max_width_for_stable_x, y_flipped, window, cx| {
-                // First layout the menu to get its size - others can be at least this wide.
-                let context_menu = if context_menu_visible {
-                    let menu_height = if y_flipped {
-                        height
-                    } else {
-                        height - height_above_menu
-                    };
-                    let mut element = self
-                        .render_context_menu(line_height, menu_height, window, cx)
-                        .expect("Visible context menu should always render.");
-                    let size = element.layout_as_root(AvailableSpace::min_size(), window, cx);
-                    Some((CursorPopoverType::CodeContextMenu, element, size))
-                } else {
-                    None
-                };
-                let min_width = context_menu
-                    .as_ref()
-                    .map_or(px(0.), |(_, _, size)| size.width);
-                let max_width = max_width_for_stable_x.max(
-                    context_menu
-                        .as_ref()
-                        .map_or(px(0.), |(_, _, size)| size.width),
-                );
-
-                let edit_prediction = if edit_prediction_popover_visible {
-                    self.editor.update(cx, move |editor, cx| {
-                        let mut element = editor.render_edit_prediction_cursor_popover(
-                            min_width,
-                            max_width,
-                            cursor_point,
-                            style,
-                            window,
-                            cx,
-                        )?;
-                        let size = element.layout_as_root(AvailableSpace::min_size(), window, cx);
-                        Some((CursorPopoverType::EditPrediction, element, size))
-                    })
-                } else {
-                    None
-                };
-                [edit_prediction, context_menu]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-            },
-        )?;
-
-        let (menu_ix, (_, menu_bounds)) = laid_out_popovers
-            .iter()
-            .find_position(|(x, _)| matches!(x, CursorPopoverType::CodeContextMenu))?;
-        let last_ix = laid_out_popovers.len() - 1;
-        let menu_is_last = menu_ix == last_ix;
-        let first_popover_bounds = laid_out_popovers[0].1;
-        let last_popover_bounds = laid_out_popovers[last_ix].1;
-
-        // Bounds to layout the aside around. When y_flipped, the aside goes either above or to the
-        // right, and otherwise it goes below or to the right.
-        let mut target_bounds = Bounds::from_corners(
-            first_popover_bounds.origin,
-            last_popover_bounds.bottom_right(),
-        );
-        target_bounds.size.width = menu_bounds.size.width;
-
-        // Like `target_bounds`, but with the max height it could occupy. Choosing an aside position
-        // based on this is preferred for layout stability.
-        let mut max_target_bounds = target_bounds;
-        max_target_bounds.size.height = max_height;
-        if y_flipped {
-            max_target_bounds.origin.y -= max_height - target_bounds.size.height;
-        }
-
-        // Add spacing around `target_bounds` and `max_target_bounds`.
-        let mut extend_amount = Edges::all(MENU_GAP);
-        if y_flipped {
-            extend_amount.bottom = line_height;
-        } else {
-            extend_amount.top = line_height;
-        }
-        let target_bounds = target_bounds.extend(extend_amount);
-        let max_target_bounds = max_target_bounds.extend(extend_amount);
-
-        let must_place_above_or_below =
-            if y_flipped && !menu_is_last && menu_bounds.size.height < max_menu_height {
-                laid_out_popovers[menu_ix + 1..]
-                    .iter()
-                    .any(|(_, popover_bounds)| popover_bounds.size.width > menu_bounds.size.width)
-            } else {
-                false
-            };
-
-        let aside_bounds = self.layout_context_menu_aside(
-            y_flipped,
-            *menu_bounds,
-            target_bounds,
-            max_target_bounds,
-            max_menu_height,
-            must_place_above_or_below,
-            text_hitbox,
-            viewport_bounds,
-            window,
-            cx,
-        );
-
-        if let Some(menu_bounds) = laid_out_popovers.iter().find_map(|(popover_type, bounds)| {
-            if matches!(popover_type, CursorPopoverType::CodeContextMenu) {
-                Some(*bounds)
-            } else {
-                None
-            }
-        }) {
-            let bounds = if let Some(aside_bounds) = aside_bounds {
-                menu_bounds.union(&aside_bounds)
-            } else {
-                menu_bounds
-            };
-            return Some(ContextMenuLayout { y_flipped, bounds });
-        }
-
-        None
-    }
-
-    fn layout_gutter_menu(
-        &self,
-        line_height: Pixels,
-        text_hitbox: &Hitbox,
-        content_origin: gpui::Point<Pixels>,
-        right_margin: Pixels,
-        scroll_pixel_position: gpui::Point<ScrollPixelOffset>,
-        gutter_overshoot: Pixels,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let editor = self.editor.read(cx);
-        if !editor.context_menu_visible() {
-            return;
-        }
-        let Some(crate::ContextMenuOrigin::GutterIndicator(gutter_row)) =
-            editor.context_menu_origin()
-        else {
-            return;
-        };
-        // Context menu was spawned via a click on a gutter. Ensure it's a bit closer to the
-        // indicator than just a plain first column of the text field.
-        let target_position = content_origin
-            + gpui::Point {
-                x: -gutter_overshoot,
-                y: Pixels::from(
-                    gutter_row.next_row().as_f64() * ScrollPixelOffset::from(line_height)
-                        - scroll_pixel_position.y,
-                ),
-            };
-
-        let min_height =
-            line_height * *editor.context_menu_entry_range.start() as f32 + POPOVER_Y_PADDING;
-        let max_height =
-            line_height * *editor.context_menu_entry_range.end() as f32 + POPOVER_Y_PADDING;
-        let viewport_bounds =
-            Bounds::new(Default::default(), window.viewport_size()).extend(Edges {
-                right: -right_margin - MENU_GAP,
-                ..Default::default()
-            });
-        self.layout_popovers_above_or_below_line(
-            target_position,
-            line_height,
-            min_height,
-            max_height,
-            text_hitbox,
-            viewport_bounds,
-            window,
-            cx,
-            move |height, _max_width_for_stable_x, _, window, cx| {
-                let mut element = self
-                    .render_context_menu(line_height, height, window, cx)
-                    .expect("Visible context menu should always render.");
-                let size = element.layout_as_root(AvailableSpace::min_size(), window, cx);
-                vec![(CursorPopoverType::CodeContextMenu, element, size)]
-            },
-        );
-    }
-
-    fn layout_popovers_above_or_below_line(
-        &self,
-        target_position: gpui::Point<Pixels>,
-        line_height: Pixels,
-        min_height: Pixels,
-        max_height: Pixels,
-        text_hitbox: &Hitbox,
-        viewport_bounds: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut App,
-        make_sized_popovers: impl FnOnce(
-            Pixels,
-            Pixels,
-            bool,
-            &mut Window,
-            &mut App,
-        ) -> Vec<(CursorPopoverType, AnyElement, Size<Pixels>)>,
-    ) -> Option<(Vec<(CursorPopoverType, Bounds<Pixels>)>, bool)> {
-        let text_style = TextStyleRefinement {
-            line_height: Some(DefiniteLength::Fraction(
-                BufferLineHeight::Comfortable.value(),
-            )),
-            ..Default::default()
-        };
-        window.with_text_style(Some(text_style), |window| {
-            // If the max height won't fit below and there is more space above, put it above the line.
-            let bottom_y_when_flipped = target_position.y - line_height;
-            let available_above = bottom_y_when_flipped - text_hitbox.top();
-            let available_below = text_hitbox.bottom() - target_position.y;
-            let y_overflows_below = max_height > available_below;
-            let mut y_flipped = y_overflows_below && available_above > available_below;
-            let mut height = cmp::min(
-                max_height,
-                if y_flipped {
-                    available_above
-                } else {
-                    available_below
-                },
-            );
-
-            // If the min height doesn't fit within text bounds, instead fit within the window.
-            if height < min_height {
-                let available_above = bottom_y_when_flipped;
-                let available_below = viewport_bounds.bottom() - target_position.y;
-                y_flipped = available_below <= min_height && available_above > available_below;
-                height = min_height.min(if y_flipped {
-                    available_above
-                } else {
-                    available_below
-                });
-            }
-
-            let max_width_for_stable_x = viewport_bounds.right() - target_position.x;
-
-            // TODO: Use viewport_bounds.width as a max width so that it doesn't get clipped on the left
-            // for very narrow windows.
-            let popovers =
-                make_sized_popovers(height, max_width_for_stable_x, y_flipped, window, cx);
-            if popovers.is_empty() {
-                return None;
-            }
-
-            let max_width = popovers
-                .iter()
-                .map(|(_, _, size)| size.width)
-                .max()
-                .unwrap_or_default();
-
-            let mut current_position = gpui::Point {
-                // Snap the right edge of the list to the right edge of the window if its horizontal bounds
-                // overflow. Include space for the scrollbar.
-                x: target_position
-                    .x
-                    .min((viewport_bounds.right() - max_width).max(Pixels::ZERO)),
-                y: if y_flipped {
-                    bottom_y_when_flipped
-                } else {
-                    target_position.y
-                },
-            };
-
-            let mut laid_out_popovers = popovers
-                .into_iter()
-                .map(|(popover_type, element, size)| {
-                    if y_flipped {
-                        current_position.y -= size.height;
-                    }
-                    let position = current_position;
-                    window.defer_draw(element, current_position, 1, None);
-                    if !y_flipped {
-                        current_position.y += size.height + MENU_GAP;
-                    } else {
-                        current_position.y -= MENU_GAP;
-                    }
-                    (popover_type, Bounds::new(position, size))
-                })
-                .collect::<Vec<_>>();
-
-            if y_flipped {
-                laid_out_popovers.reverse();
-            }
-
-            Some((laid_out_popovers, y_flipped))
-        })
-    }
-
-    fn layout_context_menu_aside(
-        &self,
-        y_flipped: bool,
-        menu_bounds: Bounds<Pixels>,
-        target_bounds: Bounds<Pixels>,
-        max_target_bounds: Bounds<Pixels>,
-        max_height: Pixels,
-        must_place_above_or_below: bool,
-        text_hitbox: &Hitbox,
-        viewport_bounds: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<Bounds<Pixels>> {
-        let available_within_viewport = target_bounds.space_within(&viewport_bounds);
-        let positioned_aside = if available_within_viewport.right >= MENU_ASIDE_MIN_WIDTH
-            && !must_place_above_or_below
-        {
-            let max_width = cmp::min(
-                available_within_viewport.right - px(1.),
-                MENU_ASIDE_MAX_WIDTH,
-            );
-            let mut aside = self.render_context_menu_aside(
-                size(max_width, max_height - POPOVER_Y_PADDING),
-                window,
-                cx,
-            )?;
-            let size = aside.layout_as_root(AvailableSpace::min_size(), window, cx);
-            let right_position = point(target_bounds.right(), menu_bounds.origin.y);
-            Some((aside, right_position, size))
-        } else {
-            let max_size = size(
-                // TODO(mgsloan): Once the menu is bounded by viewport width the bound on viewport
-                // won't be needed here.
-                cmp::min(
-                    cmp::max(menu_bounds.size.width - px(2.), MENU_ASIDE_MIN_WIDTH),
-                    viewport_bounds.right(),
-                ),
-                cmp::min(
-                    max_height,
-                    cmp::max(
-                        available_within_viewport.top,
-                        available_within_viewport.bottom,
-                    ),
-                ) - POPOVER_Y_PADDING,
-            );
-            let mut aside = self.render_context_menu_aside(max_size, window, cx)?;
-            let actual_size = aside.layout_as_root(AvailableSpace::min_size(), window, cx);
-
-            let top_position = point(
-                menu_bounds.origin.x,
-                target_bounds.top() - actual_size.height,
-            );
-            let bottom_position = point(menu_bounds.origin.x, target_bounds.bottom());
-
-            let fit_within = |available: Edges<Pixels>, wanted: Size<Pixels>| {
-                // Prefer to fit on the same side of the line as the menu, then on the other side of
-                // the line.
-                if !y_flipped && wanted.height < available.bottom {
-                    Some(bottom_position)
-                } else if !y_flipped && wanted.height < available.top {
-                    Some(top_position)
-                } else if y_flipped && wanted.height < available.top {
-                    Some(top_position)
-                } else if y_flipped && wanted.height < available.bottom {
-                    Some(bottom_position)
-                } else {
-                    None
-                }
-            };
-
-            // Prefer choosing a direction using max sizes rather than actual size for stability.
-            let available_within_text = max_target_bounds.space_within(&text_hitbox.bounds);
-            let wanted = size(MENU_ASIDE_MAX_WIDTH, max_height);
-            let aside_position = fit_within(available_within_text, wanted)
-                // Fallback: fit max size in window.
-                .or_else(|| fit_within(max_target_bounds.space_within(&viewport_bounds), wanted))
-                // Fallback: fit actual size in window.
-                .or_else(|| fit_within(available_within_viewport, actual_size));
-
-            aside_position.map(|position| (aside, position, actual_size))
-        };
-
-        // Skip drawing if it doesn't fit anywhere.
-        if let Some((aside, position, size)) = positioned_aside {
-            let aside_bounds = Bounds::new(position, size);
-            window.defer_draw(aside, position, 2, None);
-            return Some(aside_bounds);
-        }
-
-        None
-    }
-
-    fn render_context_menu(
-        &self,
-        line_height: Pixels,
-        height: Pixels,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        let max_height_in_lines = ((height - POPOVER_Y_PADDING) / line_height).floor() as u32;
-        self.editor.update(cx, |editor, cx| {
-            editor.render_context_menu(max_height_in_lines, window, cx)
-        })
-    }
-
-    fn render_context_menu_aside(
-        &self,
-        max_size: Size<Pixels>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        if max_size.width < px(100.) || max_size.height < px(12.) {
-            None
-        } else {
-            self.editor.update(cx, |editor, cx| {
-                editor.render_context_menu_aside(max_size, window, cx)
-            })
-        }
-    }
-
-    fn layout_hover_popovers(
-        &self,
-        snapshot: &EditorSnapshot,
-        hitbox: &Hitbox,
-        visible_display_row_range: Range<DisplayRow>,
-        content_origin: gpui::Point<Pixels>,
-        scroll_pixel_position: gpui::Point<ScrollPixelOffset>,
-        line_layouts: &[LineWithInvisibles],
-        line_height: Pixels,
-        em_width: Pixels,
-        context_menu_layout: Option<ContextMenuLayout>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        struct MeasuredHoverPopover {
-            element: AnyElement,
-            size: Size<Pixels>,
-            horizontal_offset: Pixels,
-        }
-
-        let mut max_size = size(
-            (120. * em_width) // Default size
-                .min(hitbox.size.width / 2.) // Shrink to half of the editor width
-                .max(MIN_POPOVER_CHARACTER_WIDTH * em_width), // Apply minimum width of 20 characters
-            (16. * line_height) // Default size
-                .min(hitbox.size.height / 2.) // Shrink to half of the editor height
-                .max(MIN_POPOVER_LINE_HEIGHT * line_height), // Apply minimum height of 4 lines
-        );
-
-        let (is_single_debugger_hover, stable_debugger_hover_origin) = {
-            let editor = self.editor.read(cx);
-            (
-                editor.hover_state.is_single_debugger_hover(),
-                editor.hover_state.stable_debugger_hover_origin(),
-            )
-        };
-        if is_single_debugger_hover {
-            let available_height = stable_debugger_hover_origin
-                .map(|origin| {
-                    // Prefer scrolling below the existing origin to moving a row under the mouse.
-                    // After a resize, leave enough room for at least one row and its padding.
-                    (hitbox.bottom() - origin.y).max(line_height + px(10.))
-                })
-                .unwrap_or(hitbox.size.height)
-                .min(hitbox.size.height);
-            // The content container's limits exclude the popover's one-pixel border.
-            max_size.width = max_size
-                .width
-                .min((hitbox.size.width - px(2.)).max(Pixels::ZERO));
-            max_size.height = max_size
-                .height
-                .min((available_height - px(2.)).max(Pixels::ZERO));
-        }
-
-        // Don't show hover popovers when context menu is open to avoid overlap
-        let has_context_menu = self.editor.read(cx).mouse_context_menu.is_some();
-        if has_context_menu {
-            return;
-        }
-
-        let hover_popovers = self.editor.update(cx, |editor, cx| {
-            editor.hover_state.render(
-                snapshot,
-                visible_display_row_range.clone(),
-                max_size,
-                &editor.text_layout_details(window, cx),
-                window,
-                cx,
-            )
-        });
-        let Some((popover_position, hover_popovers)) = hover_popovers else {
-            return;
-        };
-
-        // This is safe because we check on layout whether the required row is available
-        let hovered_row_layout = &line_layouts[popover_position
-            .row()
-            .minus(visible_display_row_range.start)
-            as usize];
-
-        // Compute Hovered Point
-        let x = hovered_row_layout.x_for_index(popover_position.column() as usize)
-            - Pixels::from(scroll_pixel_position.x);
-        let y = Pixels::from(
-            popover_position.row().as_f64() * ScrollPixelOffset::from(line_height)
-                - scroll_pixel_position.y,
-        );
-        let hovered_point = content_origin + point(x, y);
-
-        let mut overall_height = Pixels::ZERO;
-
-        let mut measured_hover_popovers = hover_popovers
-            .into_iter()
-            .with_position()
-            .map(|(position, mut hover_popover)| {
-                let size = hover_popover.layout_as_root(AvailableSpace::min_size(), window, cx);
-                let horizontal_offset =
-                    (hitbox.top_right().x - POPOVER_RIGHT_OFFSET - (hovered_point.x + size.width))
-                        .min(Pixels::ZERO);
-                match position {
-                    itertools::Position::Middle | itertools::Position::Last => {
-                        overall_height += HOVER_POPOVER_GAP
-                    }
-                    _ => {}
-                }
-                overall_height += size.height;
-                MeasuredHoverPopover {
-                    element: hover_popover,
-                    size,
-                    horizontal_offset,
-                }
-            })
-            .collect::<Vec<_>>();
-
-        fn draw_occluder(
-            width: Pixels,
-            origin: gpui::Point<Pixels>,
-            window: &mut Window,
-            cx: &mut App,
-        ) {
-            let mut occlusion = div()
-                .size_full()
-                .occlude()
-                .on_mouse_move(|_, _, cx| cx.stop_propagation())
-                .into_any_element();
-            occlusion.layout_as_root(size(width, HOVER_POPOVER_GAP).into(), window, cx);
-            window.defer_draw(occlusion, origin, 2, None);
-        }
-
-        fn place_popovers_above(
-            hovered_point: gpui::Point<Pixels>,
-            measured_hover_popovers: Vec<MeasuredHoverPopover>,
-            window: &mut Window,
-            cx: &mut App,
-        ) {
-            let mut current_y = hovered_point.y;
-            for (position, popover) in measured_hover_popovers.into_iter().with_position() {
-                let size = popover.size;
-                let popover_origin = point(
-                    hovered_point.x + popover.horizontal_offset,
-                    current_y - size.height,
-                );
-
-                window.defer_draw(popover.element, popover_origin, 2, None);
-                if position != itertools::Position::Last {
-                    let origin = point(popover_origin.x, popover_origin.y - HOVER_POPOVER_GAP);
-                    draw_occluder(size.width, origin, window, cx);
-                }
-
-                current_y = popover_origin.y - HOVER_POPOVER_GAP;
-            }
-        }
-
-        fn place_popovers_below(
-            hovered_point: gpui::Point<Pixels>,
-            measured_hover_popovers: Vec<MeasuredHoverPopover>,
-            line_height: Pixels,
-            window: &mut Window,
-            cx: &mut App,
-        ) {
-            let mut current_y = hovered_point.y + line_height;
-            for (position, popover) in measured_hover_popovers.into_iter().with_position() {
-                let size = popover.size;
-                let popover_origin = point(hovered_point.x + popover.horizontal_offset, current_y);
-
-                window.defer_draw(popover.element, popover_origin, 2, None);
-                if position != itertools::Position::Last {
-                    let origin = point(popover_origin.x, popover_origin.y + size.height);
-                    draw_occluder(size.width, origin, window, cx);
-                }
-
-                current_y = popover_origin.y + size.height + HOVER_POPOVER_GAP;
-            }
-        }
-
-        let intersects_menu = |bounds: Bounds<Pixels>| -> bool {
-            context_menu_layout
-                .as_ref()
-                .is_some_and(|menu| bounds.intersects(&menu.bounds))
-        };
-
-        let can_place_above = {
-            let mut current_y = hovered_point.y;
-            measured_hover_popovers.iter().all(|popover| {
-                let size = popover.size;
-                let popover_origin = point(
-                    hovered_point.x + popover.horizontal_offset,
-                    current_y - size.height,
-                );
-                let bounds = Bounds::new(popover_origin, size);
-                current_y = popover_origin.y - HOVER_POPOVER_GAP;
-                bounds.is_contained_within(hitbox) && !intersects_menu(bounds)
-            })
-        };
-
-        let can_place_below = |popovers: &[MeasuredHoverPopover]| {
-            let mut current_y = hovered_point.y + line_height;
-            popovers.iter().all(|popover| {
-                let size = popover.size;
-                let popover_origin = point(hovered_point.x + popover.horizontal_offset, current_y);
-                let bounds = Bounds::new(popover_origin, size);
-                current_y = popover_origin.y + size.height + HOVER_POPOVER_GAP;
-                bounds.is_contained_within(hitbox) && !intersects_menu(bounds)
-            })
-        };
-
-        if is_single_debugger_hover
-            && measured_hover_popovers.len() == 1
-            && let Some(popover) = measured_hover_popovers.pop()
-        {
-            let mut popover_origin = stable_debugger_hover_origin.unwrap_or_else(|| {
-                if can_place_below(std::slice::from_ref(&popover)) {
-                    point(
-                        hovered_point.x + popover.horizontal_offset,
-                        hovered_point.y + line_height,
-                    )
-                } else {
-                    point(
-                        hovered_point.x + popover.horizontal_offset,
-                        hovered_point.y - popover.size.height,
-                    )
-                }
-            });
-
-            // Preserve the origin while it fits, but keep expanded or resized hovers reachable.
-            popover_origin.x = popover_origin.x.clamp(
-                hitbox.left(),
-                (hitbox.right() - popover.size.width).max(hitbox.left()),
-            );
-            popover_origin.y = popover_origin.y.clamp(
-                hitbox.top(),
-                (hitbox.bottom() - popover.size.height).max(hitbox.top()),
-            );
-
-            window.defer_draw(popover.element, popover_origin, 2, None);
-            self.editor.update(cx, |editor, _| {
-                editor.hover_state.stable_debugger_hover_origin = Some(popover_origin);
-            });
-            return;
-        }
-
-        if can_place_above {
-            // try placing above hovered point
-            place_popovers_above(hovered_point, measured_hover_popovers, window, cx);
-        } else if can_place_below(&measured_hover_popovers) {
-            // try placing below hovered point
-            place_popovers_below(
-                hovered_point,
-                measured_hover_popovers,
-                line_height,
-                window,
-                cx,
-            );
-        } else {
-            // try to place popovers around the context menu
-            let origin_surrounding_menu = context_menu_layout.as_ref().and_then(|menu| {
-                let total_width = measured_hover_popovers
-                    .iter()
-                    .map(|p| p.size.width)
-                    .max()
-                    .unwrap_or(Pixels::ZERO);
-                let y_for_horizontal_positioning = if menu.y_flipped {
-                    menu.bounds.bottom() - overall_height
-                } else {
-                    menu.bounds.top()
-                };
-                let possible_origins = [
-                    // left of context menu
-                    point(
-                        menu.bounds.left() - total_width - HOVER_POPOVER_GAP,
-                        y_for_horizontal_positioning,
-                    ),
-                    // right of context menu
-                    point(
-                        menu.bounds.right() + HOVER_POPOVER_GAP,
-                        y_for_horizontal_positioning,
-                    ),
-                    // top of context menu
-                    point(
-                        menu.bounds.left(),
-                        menu.bounds.top() - overall_height - HOVER_POPOVER_GAP,
-                    ),
-                    // bottom of context menu
-                    point(menu.bounds.left(), menu.bounds.bottom() + HOVER_POPOVER_GAP),
-                ];
-                possible_origins.into_iter().find(|&origin| {
-                    Bounds::new(origin, size(total_width, overall_height))
-                        .is_contained_within(hitbox)
-                })
-            });
-            if let Some(origin) = origin_surrounding_menu {
-                let mut current_y = origin.y;
-                for (position, popover) in measured_hover_popovers.into_iter().with_position() {
-                    let size = popover.size;
-                    let popover_origin = point(origin.x, current_y);
-
-                    window.defer_draw(popover.element, popover_origin, 2, None);
-                    if position != itertools::Position::Last {
-                        let origin = point(popover_origin.x, popover_origin.y + size.height);
-                        draw_occluder(size.width, origin, window, cx);
-                    }
-
-                    current_y = popover_origin.y + size.height + HOVER_POPOVER_GAP;
-                }
-            } else {
-                // fallback to existing above/below cursor logic
-                // this might overlap menu or overflow in rare case
-                if can_place_above {
-                    place_popovers_above(hovered_point, measured_hover_popovers, window, cx);
-                } else {
-                    place_popovers_below(
-                        hovered_point,
-                        measured_hover_popovers,
-                        line_height,
-                        window,
-                        cx,
-                    );
-                }
-            }
-        }
-    }
-
     fn layout_word_diff_highlights(
         display_hunks: &[(DisplayDiffHunk, Option<Hitbox>)],
         row_infos: &[RowInfo],
@@ -4997,144 +3595,6 @@ impl EditorElement {
         }
 
         (controls, control_bounds)
-    }
-
-    fn layout_signature_help(
-        &self,
-        hitbox: &Hitbox,
-        content_origin: gpui::Point<Pixels>,
-        scroll_pixel_position: gpui::Point<ScrollPixelOffset>,
-        newest_selection_head: Option<DisplayPoint>,
-        start_row: DisplayRow,
-        line_layouts: &[LineWithInvisibles],
-        line_height: Pixels,
-        em_width: Pixels,
-        context_menu_layout: Option<ContextMenuLayout>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if !self.editor.focus_handle(cx).is_focused(window) {
-            return;
-        }
-        let Some(newest_selection_head) = newest_selection_head else {
-            return;
-        };
-
-        let max_size = size(
-            (120. * em_width) // Default size
-                .min(hitbox.size.width / 2.) // Shrink to half of the editor width
-                .max(MIN_POPOVER_CHARACTER_WIDTH * em_width), // Apply minimum width of 20 characters
-            (16. * line_height) // Default size
-                .min(hitbox.size.height / 2.) // Shrink to half of the editor height
-                .max(MIN_POPOVER_LINE_HEIGHT * line_height), // Apply minimum height of 4 lines
-        );
-
-        let maybe_element = self.editor.update(cx, |editor, cx| {
-            if let Some(popover) = editor.signature_help_state.popover_mut() {
-                let element = popover.render(max_size, window, cx);
-                Some(element)
-            } else {
-                None
-            }
-        });
-        let Some(mut element) = maybe_element else {
-            return;
-        };
-
-        let selection_row = newest_selection_head.row();
-        let Some(cursor_row_layout) = (selection_row >= start_row)
-            .then(|| line_layouts.get(selection_row.minus(start_row) as usize))
-            .flatten()
-        else {
-            return;
-        };
-
-        let target_x = cursor_row_layout.x_for_index(newest_selection_head.column() as usize)
-            - Pixels::from(scroll_pixel_position.x);
-        let target_y = Pixels::from(
-            selection_row.as_f64() * ScrollPixelOffset::from(line_height) - scroll_pixel_position.y,
-        );
-        let target_point = content_origin + point(target_x, target_y);
-
-        let actual_size = element.layout_as_root(Size::<AvailableSpace>::default(), window, cx);
-
-        let (popover_bounds_above, popover_bounds_below) = {
-            let horizontal_offset = (hitbox.top_right().x
-                - POPOVER_RIGHT_OFFSET
-                - (target_point.x + actual_size.width))
-                .min(Pixels::ZERO);
-            let initial_x = target_point.x + horizontal_offset;
-            (
-                Bounds::new(
-                    point(initial_x, target_point.y - actual_size.height),
-                    actual_size,
-                ),
-                Bounds::new(
-                    point(initial_x, target_point.y + line_height + HOVER_POPOVER_GAP),
-                    actual_size,
-                ),
-            )
-        };
-
-        let intersects_menu = |bounds: Bounds<Pixels>| -> bool {
-            context_menu_layout
-                .as_ref()
-                .is_some_and(|menu| bounds.intersects(&menu.bounds))
-        };
-
-        let final_origin = if popover_bounds_above.is_contained_within(hitbox)
-            && !intersects_menu(popover_bounds_above)
-        {
-            // try placing above cursor
-            popover_bounds_above.origin
-        } else if popover_bounds_below.is_contained_within(hitbox)
-            && !intersects_menu(popover_bounds_below)
-        {
-            // try placing below cursor
-            popover_bounds_below.origin
-        } else {
-            // try surrounding context menu if exists
-            let origin_surrounding_menu = context_menu_layout.as_ref().and_then(|menu| {
-                let y_for_horizontal_positioning = if menu.y_flipped {
-                    menu.bounds.bottom() - actual_size.height
-                } else {
-                    menu.bounds.top()
-                };
-                let possible_origins = [
-                    // left of context menu
-                    point(
-                        menu.bounds.left() - actual_size.width - HOVER_POPOVER_GAP,
-                        y_for_horizontal_positioning,
-                    ),
-                    // right of context menu
-                    point(
-                        menu.bounds.right() + HOVER_POPOVER_GAP,
-                        y_for_horizontal_positioning,
-                    ),
-                    // top of context menu
-                    point(
-                        menu.bounds.left(),
-                        menu.bounds.top() - actual_size.height - HOVER_POPOVER_GAP,
-                    ),
-                    // bottom of context menu
-                    point(menu.bounds.left(), menu.bounds.bottom() + HOVER_POPOVER_GAP),
-                ];
-                possible_origins
-                    .into_iter()
-                    .find(|&origin| Bounds::new(origin, actual_size).is_contained_within(hitbox))
-            });
-            origin_surrounding_menu.unwrap_or_else(|| {
-                // fallback to existing above/below cursor logic
-                // this might overlap menu or overflow in rare case
-                if popover_bounds_above.is_contained_within(hitbox) {
-                    popover_bounds_above.origin
-                } else {
-                    popover_bounds_below.origin
-                }
-            })
-        };
-
-        window.defer_draw(element, final_origin, 2, None);
     }
 
     fn paint_background(&self, layout: &EditorLayout, window: &mut Window, cx: &mut App) {
@@ -5690,14 +4150,6 @@ impl EditorElement {
             bookmark.paint(window, cx);
         }
 
-        for breakpoint in layout.breakpoints.iter_mut() {
-            breakpoint.paint(window, cx);
-        }
-
-        for test_indicator in layout.test_indicators.iter_mut() {
-            test_indicator.paint(window, cx);
-        }
-
         if let Some(diff_review_button) = layout.diff_review_button.as_mut() {
             diff_review_button.paint(window, cx);
         }
@@ -5983,33 +4435,17 @@ impl EditorElement {
                         CursorStyle::PointingHand,
                         &layout.position_map.text_hitbox,
                     );
-                } else if !window.modifiers().modified()
-                    && let Some(hovered_command) = editor.hovered_inlay_hint_command()
-                    && hovered_command.contains_glyph(
-                        &layout.position_map.snapshot,
-                        layout
-                            .position_map
-                            .inlay_hint_glyph_for_position(window.mouse_position()),
-                    )
-                {
-                    window.set_cursor_style(
-                        CursorStyle::PointingHand,
-                        &layout.position_map.text_hitbox,
-                    );
                 } else {
                     window.set_cursor_style(CursorStyle::IBeam, &layout.position_map.text_hitbox);
                 };
 
                 self.paint_lines_background(layout, window, cx);
                 let invisible_display_ranges = self.paint_highlights(layout, window, cx);
-                self.paint_document_colors(layout, window);
                 self.paint_lines(&invisible_display_ranges, layout, window, cx);
                 self.paint_redactions(layout, window);
                 self.paint_navigation_overlays(layout, window, cx);
                 self.paint_cursors(layout, window, cx);
-                self.paint_inline_diagnostics(layout, window, cx);
                 self.paint_inline_blame(layout, window, cx);
-                self.paint_inline_code_actions(layout, window, cx);
                 self.paint_diff_hunk_controls(layout, window, cx);
                 window.with_element_namespace("crease_trailers", |window| {
                     for trailer in layout.crease_trailers.iter_mut().flatten() {
@@ -6150,48 +4586,6 @@ impl EditorElement {
                 label.element.paint(window, cx);
             }
         });
-    }
-
-    fn paint_document_colors(&self, layout: &mut EditorLayout, window: &mut Window) {
-        let Some((colors_render_mode, image_colors)) = &layout.document_colors else {
-            return;
-        };
-        if image_colors.is_empty()
-            || colors_render_mode == &DocumentColorsRenderMode::None
-            || colors_render_mode == &DocumentColorsRenderMode::Inlay
-        {
-            return;
-        }
-
-        let line_end_overshoot = layout.line_end_overshoot();
-
-        for (range, color) in image_colors {
-            match colors_render_mode {
-                DocumentColorsRenderMode::Inlay | DocumentColorsRenderMode::None => return,
-                DocumentColorsRenderMode::Background => {
-                    self.paint_highlighted_range(
-                        range.clone(),
-                        true,
-                        *color,
-                        Pixels::ZERO,
-                        line_end_overshoot,
-                        layout,
-                        window,
-                    );
-                }
-                DocumentColorsRenderMode::Border => {
-                    self.paint_highlighted_range(
-                        range.clone(),
-                        false,
-                        *color,
-                        Pixels::ZERO,
-                        line_end_overshoot,
-                        layout,
-                        window,
-                    );
-                }
-            }
-        }
     }
 
     fn paint_cursors(&mut self, layout: &mut EditorLayout, window: &mut Window, cx: &mut App) {
@@ -6710,31 +5104,9 @@ impl EditorElement {
         }
     }
 
-    fn paint_inline_diagnostics(
-        &mut self,
-        layout: &mut EditorLayout,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        for mut inline_diagnostic in layout.inline_diagnostics.drain() {
-            inline_diagnostic.1.paint(window, cx);
-        }
-    }
-
     fn paint_inline_blame(&mut self, layout: &mut EditorLayout, window: &mut Window, cx: &mut App) {
         if let Some(mut blame_layout) = layout.inline_blame_layout.take() {
             blame_layout.element.paint(window, cx);
-        }
-    }
-
-    fn paint_inline_code_actions(
-        &mut self,
-        layout: &mut EditorLayout,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if let Some(mut inline_code_actions) = layout.inline_code_actions.take() {
-            inline_code_actions.paint(window, cx);
         }
     }
 
@@ -6963,17 +5335,6 @@ impl EditorElement {
                     block.element.paint(window, cx);
                 })
             }
-        }
-    }
-
-    fn paint_edit_prediction_popover(
-        &mut self,
-        layout: &mut EditorLayout,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if let Some(edit_prediction_popover) = layout.edit_prediction_popover.as_mut() {
-            edit_prediction_popover.paint(window, cx);
         }
     }
 
@@ -7453,6 +5814,8 @@ fn render_blame_entry(
 
 /// Positions come from pixel arithmetic, so a smaller overlap with a row is a rounding error.
 const DIFF_HUNK_CONTROLS_ROW_TOLERANCE: f64 = 0.01;
+const POPOVER_RIGHT_OFFSET: Pixels = px(8.0);
+const HOVER_POPOVER_GAP: Pixels = px(10.);
 
 fn diff_hunk_controls_overlap_row(top: f64, row: DisplayRow) -> bool {
     let row = row.as_f64();
@@ -9080,12 +7443,6 @@ impl Element for EditorElement {
                             cx,
                         );
 
-                    let document_colors = self
-                        .editor
-                        .read(cx)
-                        .colors
-                        .as_ref()
-                        .map(|colors| colors.editor_display_highlights(&snapshot));
                     let redacted_ranges = self.editor.read(cx).redacted_ranges(
                         start_anchor..end_anchor,
                         &snapshot.display_snapshot,
@@ -9178,17 +7535,16 @@ impl Element for EditorElement {
                         })
                         .unwrap_or_else(|| (Vec::new(), Vec::new(), HashMap::default()));
 
-                    let (selections, mut active_rows, newest_selection_head) = self
-                        .layout_selections(
-                            start_anchor,
-                            end_anchor,
-                            &local_selections,
-                            &snapshot,
-                            start_row,
-                            end_row,
-                            window,
-                            cx,
-                        );
+                    let (selections, active_rows, newest_selection_head) = self.layout_selections(
+                        start_anchor,
+                        end_anchor,
+                        &local_selections,
+                        &snapshot,
+                        start_row,
+                        end_row,
+                        window,
+                        cx,
+                    );
 
                     // relative rows are based on newest selection, even outside the visible area
                     let editor = self.editor.read(cx);
@@ -9210,33 +7566,6 @@ impl Element for EditorElement {
                         .head
                         .row()
                     });
-
-                    let offset_range_start = snapshot
-                        .display_point_to_point(DisplayPoint::new(start_row, 0), Bias::Left);
-                    let offset_range_end =
-                        snapshot.display_point_to_point(DisplayPoint::new(end_row, 0), Bias::Right);
-
-                    let run_indicator_rows = self.editor.read_with(cx, |editor, cx| {
-                        editor.active_run_indicators(
-                            offset_range_start..offset_range_end,
-                            &snapshot,
-                            cx,
-                        )
-                    });
-
-                    let mut breakpoint_rows = self.editor.read_with(cx, |editor, cx| {
-                        editor.active_breakpoints(
-                            offset_range_start..offset_range_end,
-                            &snapshot,
-                            cx,
-                        )
-                    });
-
-                    for (display_row, (_, bp, state)) in &breakpoint_rows {
-                        if bp.is_enabled() && state.is_none_or(|s| s.verified) {
-                            active_rows.entry(*display_row).or_default().breakpoint = true;
-                        }
-                    }
 
                     let gutter = Gutter {
                         line_height,
@@ -9314,11 +7643,7 @@ impl Element for EditorElement {
                     let bg_segments_per_row = Self::bg_segments_per_row(
                         start_row..end_row,
                         &selections,
-                        highlighted_ranges.iter().cloned().chain(
-                            document_colors
-                                .iter()
-                                .flat_map(|(_, colors)| colors.iter().cloned()),
-                        ),
+                        highlighted_ranges.iter().cloned(),
                         self.style.background,
                     );
 
@@ -9622,65 +7947,12 @@ impl Element for EditorElement {
                             )
                         });
 
-                    let (edit_prediction_popover, edit_prediction_popover_origin) = self
-                        .editor
-                        .update(cx, |editor, cx| {
-                            editor.render_edit_prediction_popover(
-                                &text_hitbox.bounds,
-                                content_origin,
-                                right_margin,
-                                &snapshot,
-                                start_row..end_row,
-                                scroll_position.y,
-                                scroll_position.y + height_in_lines,
-                                &line_layouts,
-                                line_height,
-                                scroll_position,
-                                scroll_pixel_position,
-                                newest_selection_head,
-                                editor_width,
-                                style,
-                                window,
-                                cx,
-                            )
-                        })
-                        .unzip();
-
-                    let mut inline_diagnostics = self.layout_inline_diagnostics(
-                        &line_layouts,
-                        &crease_trailers,
-                        &row_block_types,
-                        content_origin,
-                        scroll_position,
-                        scroll_pixel_position,
-                        edit_prediction_popover_origin,
-                        start_row,
-                        end_row,
-                        line_height,
-                        em_width,
-                        style,
-                        window,
-                        cx,
-                    );
-
                     let mut inline_blame_layout = None;
-                    let mut inline_code_actions = None;
                     if let Some(newest_selection_head) = newest_selection_head {
                         let display_row = newest_selection_head.row();
                         if (start_row..end_row).contains(&display_row)
                             && !row_block_types.contains_key(&display_row)
                         {
-                            inline_code_actions = self.layout_inline_code_actions(
-                                newest_selection_head,
-                                content_origin,
-                                scroll_position,
-                                scroll_pixel_position,
-                                line_height,
-                                &snapshot,
-                                window,
-                                cx,
-                            );
-
                             let line_ix = display_row.minus(start_row) as usize;
                             if let (Some(row_info), Some(line_layout), Some(crease_trailer)) = (
                                 row_infos.get(line_ix),
@@ -9702,8 +7974,6 @@ impl Element for EditorElement {
                                     cx,
                                 ) {
                                     inline_blame_layout = Some(layout);
-                                    // Blame overrides inline diagnostics
-                                    inline_diagnostics.remove(&display_row);
                                 }
                             } else {
                                 log::error!(
@@ -9839,63 +8109,11 @@ impl Element for EditorElement {
 
                     let gutter_settings = EditorSettings::get_global(cx).gutter;
 
-                    let context_menu_layout =
-                        if let Some(newest_selection_head) = newest_selection_head {
-                            let newest_selection_point =
-                                newest_selection_head.to_point(&snapshot.display_snapshot);
-                            if (start_row..end_row).contains(&newest_selection_head.row()) {
-                                self.layout_cursor_popovers(
-                                    line_height,
-                                    &text_hitbox,
-                                    content_origin,
-                                    right_margin,
-                                    start_row,
-                                    scroll_pixel_position,
-                                    &line_layouts,
-                                    newest_selection_head,
-                                    newest_selection_point,
-                                    style,
-                                    window,
-                                    cx,
-                                )
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        };
-
-                    self.layout_gutter_menu(
-                        line_height,
-                        &text_hitbox,
-                        content_origin,
-                        right_margin,
-                        scroll_pixel_position,
-                        gutter_dimensions.width - gutter_dimensions.left_padding,
-                        window,
-                        cx,
-                    );
-
-                    let test_indicators = if gutter_settings.runnables {
-                        self.layout_run_indicators(
-                            &gutter,
-                            &run_indicator_rows,
-                            &breakpoint_rows,
-                            window,
-                            cx,
-                        )
-                    } else {
-                        Vec::new()
-                    };
-
                     let show_bookmarks =
                         snapshot.show_bookmarks.unwrap_or(gutter_settings.bookmarks);
 
                     let bookmark_rows = self.editor.update(cx, |editor, cx| {
-                        let mut rows = editor.active_bookmarks(start_row..end_row, &snapshot, cx);
-                        rows.retain(|k| !run_indicator_rows.contains(k));
-                        rows.retain(|k| !breakpoint_rows.contains_key(k));
-                        rows
+                        editor.active_bookmarks(start_row..end_row, &snapshot, cx)
                     });
 
                     let bookmarks = if show_bookmarks {
@@ -9903,38 +8121,6 @@ impl Element for EditorElement {
                     } else {
                         Vec::new()
                     };
-
-                    let show_breakpoints = snapshot
-                        .show_breakpoints
-                        .unwrap_or(gutter_settings.breakpoints);
-
-                    breakpoint_rows.retain(|k, _| !run_indicator_rows.contains(k));
-                    let mut breakpoints = if show_breakpoints {
-                        self.layout_breakpoints(&gutter, &breakpoint_rows, window, cx)
-                    } else {
-                        Vec::new()
-                    };
-
-                    let gutter_hover_button = self
-                        .editor
-                        .read(cx)
-                        .gutter_hover_button
-                        .0
-                        .filter(|phantom| phantom.is_active)
-                        .map(|phantom| phantom.display_row);
-
-                    if let Some(row) = gutter_hover_button
-                        && !breakpoint_rows.contains_key(&row)
-                        && !run_indicator_rows.contains(&row)
-                        && !bookmark_rows.contains(&row)
-                        && (show_bookmarks || show_breakpoints)
-                    {
-                        let position = snapshot
-                            .display_point_to_anchor(DisplayPoint::new(row, 0), Bias::Right);
-                        breakpoints.extend(
-                            self.layout_gutter_hover_button(&gutter, position, row, window, cx),
-                        );
-                    }
 
                     let git_gutter_width = Self::gutter_strip_width(line_height, cx)
                         + gutter_dimensions
@@ -9982,35 +8168,7 @@ impl Element for EditorElement {
                             gutter.prepaint_button(button, display_row, window, cx)
                         });
 
-                    self.layout_signature_help(
-                        &hitbox,
-                        content_origin,
-                        scroll_pixel_position,
-                        newest_selection_head,
-                        start_row,
-                        &line_layouts,
-                        line_height,
-                        em_width,
-                        context_menu_layout,
-                        window,
-                        cx,
-                    );
-
                     if !cx.has_active_drag() {
-                        self.layout_hover_popovers(
-                            &snapshot,
-                            &hitbox,
-                            start_row..end_row,
-                            content_origin,
-                            scroll_pixel_position,
-                            &line_layouts,
-                            line_height,
-                            em_width,
-                            context_menu_layout,
-                            window,
-                            cx,
-                        );
-
                         self.layout_blame_popover(&snapshot, &hitbox, line_height, window, cx);
                     }
 
@@ -10184,7 +8342,6 @@ impl Element for EditorElement {
                         snapshot,
                         text_align: self.style.text.text_align,
                         content_width: text_hitbox.size.width,
-                        content_origin,
                         gutter_hitbox: gutter_hitbox.clone(),
                         text_hitbox: text_hitbox.clone(),
                         inline_blame_bounds: inline_blame_layout
@@ -10218,25 +8375,19 @@ impl Element for EditorElement {
                         highlighted_ranges,
                         highlighted_gutter_ranges,
                         redacted_ranges,
-                        document_colors,
                         line_elements,
                         line_numbers,
                         blamed_display_rows,
-                        inline_diagnostics,
                         point_diagnostic_underline_offset,
                         inline_blame_layout,
-                        inline_code_actions,
                         blocks,
                         spacer_blocks,
                         visible_cursors,
                         navigation_overlay_paint_commands,
                         selections,
-                        edit_prediction_popover,
                         diff_hunk_controls,
                         mouse_context_menu,
-                        test_indicators,
                         bookmarks,
-                        breakpoints,
                         diff_review_button,
                         crease_toggles,
                         crease_trailers,
@@ -10351,7 +8502,6 @@ impl Element for EditorElement {
                     self.paint_sticky_headers(layout, window, cx);
                     self.paint_minimap(layout, window, cx);
                     self.paint_scrollbars(layout, window, cx);
-                    self.paint_edit_prediction_popover(layout, window, cx);
                     self.paint_mouse_context_menu(layout, window, cx);
                 });
             })
@@ -10367,12 +8517,6 @@ pub(super) fn gutter_bounds(
         origin: editor_bounds.origin,
         size: size(gutter_dimensions.width, editor_bounds.size.height),
     }
-}
-
-#[derive(Clone, Copy)]
-struct ContextMenuLayout {
-    y_flipped: bool,
-    bounds: Bounds<Pixels>,
 }
 
 /// Holds information required for layouting the editor scrollbars.
@@ -10430,10 +8574,8 @@ pub struct EditorLayout {
     line_numbers: Arc<HashMap<MultiBufferRow, LineNumberLayout>>,
     display_hunks: Vec<(DisplayDiffHunk, Option<Hitbox>)>,
     blamed_display_rows: Option<Vec<AnyElement>>,
-    inline_diagnostics: HashMap<DisplayRow, AnyElement>,
     point_diagnostic_underline_offset: Pixels,
     inline_blame_layout: Option<InlineBlameLayout>,
-    inline_code_actions: Option<AnyElement>,
     blocks: Vec<BlockLayout>,
     spacer_blocks: Vec<BlockLayout>,
     highlighted_ranges: Vec<(Range<DisplayPoint>, Hsla)>,
@@ -10442,21 +8584,17 @@ pub struct EditorLayout {
     visible_cursors: Vec<CursorLayout>,
     navigation_overlay_paint_commands: Vec<NavigationOverlayPaintCommand>,
     selections: Vec<(PlayerColor, Vec<SelectionLayout>)>,
-    test_indicators: Vec<AnyElement>,
     bookmarks: Vec<AnyElement>,
-    breakpoints: Vec<AnyElement>,
     diff_review_button: Option<AnyElement>,
     crease_toggles: Vec<Option<AnyElement>>,
     expand_toggles: Vec<Option<(AnyElement, gpui::Point<Pixels>)>>,
     diff_hunk_controls: Vec<AnyElement>,
     crease_trailers: Vec<Option<CreaseTrailerLayout>>,
-    edit_prediction_popover: Option<AnyElement>,
     mouse_context_menu: Option<AnyElement>,
     tab_invisible: ShapedLine,
     space_invisible: ShapedLine,
     sticky_buffer_header: Option<AnyElement>,
     sticky_headers: Option<header::StickyHeaders>,
-    document_colors: Option<(DocumentColorsRenderMode, Vec<(Range<DisplayPoint>, Hsla)>)>,
     text_align: TextAlign,
     content_width: Pixels,
 }
@@ -10940,7 +9078,6 @@ pub(crate) struct PositionMap {
     pub snapshot: EditorSnapshot,
     pub text_align: TextAlign,
     pub content_width: Pixels,
-    pub content_origin: gpui::Point<Pixels>,
     pub text_hitbox: Hitbox,
     pub gutter_hitbox: Hitbox,
     pub inline_blame_bounds: Option<(Bounds<Pixels>, BufferId, BlameEntry)>,
@@ -10994,26 +9131,6 @@ impl PointForPosition {
 }
 
 impl PositionMap {
-    pub(crate) fn inlay_hint_glyph_for_position(
-        &self,
-        position: gpui::Point<Pixels>,
-    ) -> Option<DisplayPoint> {
-        let position = position - self.content_origin;
-        if position.y < Pixels::ZERO {
-            return None;
-        }
-        let row = ((position.y / self.line_height) as f64 + self.scroll_position.y) as u32;
-        let line_index = row.checked_sub(self.visible_row_range.start.0)?;
-        let line = self.line_layouts.get(line_index as usize)?;
-        let x = position.x + (self.scroll_position.x as f32 * self.em_layout_width)
-            - line.alignment_offset(self.text_align, self.content_width);
-        if x < Pixels::ZERO {
-            return None;
-        }
-        let glyph = DisplayPoint::new(DisplayRow(row), line.index_for_x(x)? as u32);
-        self.snapshot.inlay_hint_at(glyph).map(|_| glyph)
-    }
-
     pub(crate) fn point_for_position(&self, position: gpui::Point<Pixels>) -> PointForPosition {
         let text_bounds = self.text_hitbox.bounds;
         let scroll_position = self.scroll_position;
@@ -11128,10 +9245,8 @@ pub fn layout_line(
     window: &mut Window,
     cx: &mut App,
 ) -> LineWithInvisibles {
-    let use_tree_sitter =
-        !snapshot.semantic_tokens_enabled || snapshot.use_tree_sitter_for_syntax(row, cx);
     let language_aware = LanguageAwareStyling {
-        tree_sitter: use_tree_sitter,
+        tree_sitter: true,
         diagnostics: snapshot.display_snapshot.diagnostics_visible(),
     };
     let chunks = snapshot.highlighted_chunks(row..row + DisplayRow(1), language_aware, style);
@@ -11485,11 +9600,6 @@ impl HighlightedRange {
     }
 }
 
-enum CursorPopoverType {
-    CodeContextMenu,
-    EditPrediction,
-}
-
 pub fn register_action<T: Action>(
     editor: &Entity<Editor>,
     window: &mut Window,
@@ -11796,9 +9906,7 @@ mod tests {
 
         let full = cx.add_window(|window, cx| {
             let buffer = MultiBuffer::build_simple("", cx);
-            let mut editor = Editor::new(EditorMode::full(), buffer, None, window, cx);
-            editor.disable_diagnostics(cx);
-            editor
+            Editor::new(EditorMode::full(), buffer, None, window, cx)
         });
         full.update(cx, |editor, window, cx| {
             editor.replace_and_mark_text_in_range(None, "ni", None, window, cx);
