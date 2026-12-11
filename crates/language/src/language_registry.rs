@@ -1328,7 +1328,7 @@ mod tests {
 
 #[cfg(feature = "wasm")]
 fn load_wasm_grammar(name: &str, wasm_bytes: &[u8]) -> Result<tree_sitter::Language> {
-    Ok(with_parser(|parser| {
+    Ok(crate::with_parser(|parser| {
         let mut store = parser.take_wasm_store().unwrap();
         let grammar = store.load_language(name, wasm_bytes);
         parser.set_wasm_store(store).unwrap();
