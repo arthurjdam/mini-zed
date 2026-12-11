@@ -31,6 +31,9 @@ pub struct EditorLspTestContext {
     pub lsp: lsp::FakeLanguageServer,
     pub workspace: Entity<Workspace>,
     pub buffer_lsp_url: lsp::Uri,
+    // The editor no longer registers buffers with language servers, so the
+    // context does it to start the fake server and keep it attached.
+    _lsp_buffer_handle: project::lsp_store::OpenLspBufferHandle,
 }
 
 #[cfg(test)]
@@ -150,6 +153,17 @@ impl EditorLspTestContext {
             window.focus(&editor.focus_handle(cx), cx)
         });
 
+        let lsp_buffer_handle = editor.update(&mut cx, |editor, cx| {
+            let buffer = editor
+                .buffer()
+                .read(cx)
+                .as_singleton()
+                .expect("test file should open as a singleton buffer");
+            project.update(cx, |project, cx| {
+                project.register_buffer_with_language_servers(&buffer, cx)
+            })
+        });
+
         let lsp = fake_servers.next().await.unwrap();
 
         // Ensure the language server is fully registered with the buffer
@@ -167,6 +181,7 @@ impl EditorLspTestContext {
             lsp,
             workspace,
             buffer_lsp_url: lsp::Uri::from_file_path(root.join("dir").join(file_name)).unwrap(),
+            _lsp_buffer_handle: lsp_buffer_handle,
         }
     }
 
