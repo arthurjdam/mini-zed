@@ -11,10 +11,7 @@
 //! * document color values, if configured to be displayed as inlays
 //! * ... anything else, potentially.
 //!
-//! Editor uses [`crate::DisplayMap`] and [`crate::display_map::InlayMap`] to manage what's rendered inside the editor, using
-//! [`InlaySplice`] to update this state.
-
-/// Logic, related to managing LSP inlay hint inlays.
+//! Editor uses [`crate::DisplayMap`] and [`crate::display_map::InlayMap`] to manage what's rendered inside the editor.
 
 use std::sync::OnceLock;
 
