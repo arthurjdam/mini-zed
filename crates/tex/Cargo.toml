@@ -15,7 +15,4 @@ path = "src/main.rs"
 
 [dependencies]
 gpui.workspace = true
-gpui_platform = { workspace = true, features = ["font-kit"] }
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }

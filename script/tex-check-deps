@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 # Lists crates in the `tex` dependency tree that Tex must not depend on.
-# Usage: script/tex-check-deps [--enforce] [--target <triple>]
+# Usage: script/tex-check-deps [--enforce]
 # Without --enforce it only reports, because the dependency surgery is still in progress.
 set -euo pipefail
 
 enforce=false
+case "${1:-}" in
+  "") ;;
+  --enforce) enforce=true ;;
+  *) echo "unknown argument: $1" >&2; exit 2 ;;
+esac
 target=aarch64-apple-darwin
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --enforce) enforce=true; shift ;;
-    --target) target="$2"; shift 2 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
-  esac
-done
 
 forbidden=(
   alacritty_terminal

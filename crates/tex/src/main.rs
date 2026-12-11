@@ -13,6 +13,7 @@ impl Render for DocumentWindow {
 }
 
 fn main() {
+    // Measured from `main`, so process launch and dynamic loading are not included.
     let started_at = Instant::now();
     let measure_startup = std::env::args().any(|argument| argument == "--measure-startup");
 
@@ -25,18 +26,21 @@ fn main() {
             },
             |_, cx| cx.new(|_| DocumentWindow),
         );
-        cx.spawn(async move |cx| {
-            let result = open_window.await.and_then(|window| {
-                window.update(cx, |_, window, _| {
-                    if measure_startup {
-                        window.on_next_frame(move |_, cx| {
-                            println!("first_frame_ms={}", started_at.elapsed().as_millis());
-                            cx.quit();
-                        });
-                    }
-                })
-            });
-            if let Err(error) = result {
+        cx.spawn(async move |cx| match open_window.await {
+            Ok(window) if measure_startup => {
+                let result = window.update(cx, |_, window, _| {
+                    window.on_next_frame(move |_, cx| {
+                        println!("first_frame_ms={}", started_at.elapsed().as_millis());
+                        cx.quit();
+                    });
+                });
+                if let Err(error) = result {
+                    eprintln!("failed to measure startup: {error:#}");
+                    cx.update(|cx| cx.quit());
+                }
+            }
+            Ok(_) => {}
+            Err(error) => {
                 eprintln!("failed to open window: {error:#}");
                 cx.update(|cx| cx.quit());
             }

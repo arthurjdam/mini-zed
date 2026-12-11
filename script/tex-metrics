@@ -17,12 +17,12 @@ cp "$binary" "$stripped"
 strip "$stripped"
 
 file_size() {
-  if stat -f%z "$1" >/dev/null 2>&1; then stat -f%z "$1"; else stat -c%s "$1"; fi
+  wc -c <"$1" | tr -d ' '
 }
 
 echo "binary_bytes=$(file_size "$binary")"
 echo "stripped_binary_bytes=$(file_size "$stripped")"
-echo "dependency_crates=$(cargo tree -p tex -e normal --prefix none | sed -E 's/ v[0-9].*//' | sort -u | wc -l | tr -d ' ')"
+echo "dependency_crates_macos=$(cargo tree -p tex -e normal --prefix none --target aarch64-apple-darwin | sed -E 's/ v[0-9].*//' | sort -u | wc -l | tr -d ' ')"
 
 if [[ "$(uname)" == "Darwin" || -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
   total=0
