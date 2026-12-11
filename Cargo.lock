@@ -2382,17 +2382,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b31a881d38439026e3d5dd938ab20328d36e23caca8fd5981c42e4b677f5842"
 
 [[package]]
-name = "edit_prediction_types"
-version = "0.1.0"
-dependencies = [
- "client",
- "gpui",
- "icons",
- "language",
- "text",
-]
-
-[[package]]
 name = "editor"
 version = "0.1.0"
 dependencies = [
@@ -2409,7 +2398,6 @@ dependencies = [
  "ctor",
  "dap",
  "db",
- "edit_prediction_types",
  "emojis",
  "feature_flags",
  "file_icons",
