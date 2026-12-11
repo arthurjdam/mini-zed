@@ -21,7 +21,7 @@ use editor::Editor;
 use fs::{Fs, RealFs};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    Action, App, AppContext as _, AsyncApp, PromptLevel, TaskExt as _, UpdateGlobal as _,
+    Action, App, AppContext as _, AsyncApp, PromptLevel, Task, TaskExt as _, UpdateGlobal as _,
     WindowHandle, actions,
 };
 use language::LanguageRegistry;
@@ -174,7 +174,7 @@ fn main() {
     });
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {
-            new_document(cx);
+            new_document(cx).detach_and_log_err(cx);
         }
     });
 
@@ -270,7 +270,7 @@ fn main() {
                 if !paths.is_empty() {
                     open_documents(paths, app_state.clone(), cx).await.log_err();
                 } else if !restored {
-                    cx.update(new_document);
+                    cx.update(new_document).await.log_err();
                 }
                 if args.measure_startup {
                     report_first_frame(started_at, cx);
@@ -303,7 +303,7 @@ fn report_first_frame(started_at: Instant, cx: &mut AsyncApp) {
 }
 
 fn register_app_actions(cx: &mut App) {
-    cx.on_action(|_: &NewDocument, cx| new_document(cx))
+    cx.on_action(|_: &NewDocument, cx| new_document(cx).detach_and_log_err(cx))
         .on_action(|_: &Open, cx| {
             let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
                 files: true,
@@ -469,7 +469,7 @@ fn cycle_windows(forward: bool, cx: &mut App) {
     }
 }
 
-fn new_document(cx: &mut App) {
+fn new_document(cx: &mut App) -> Task<anyhow::Result<()>> {
     let app_state = AppState::global(cx);
     workspace::open_new(
         new_window_options(),
@@ -477,7 +477,6 @@ fn new_document(cx: &mut App) {
         cx,
         |workspace, window, cx| Editor::new_file(workspace, &Default::default(), window, cx),
     )
-    .detach_and_log_err(cx);
 }
 
 /// Zed's defaults, preceded by Tex's overrides as comments since Tex's take precedence.
