@@ -1,0 +1,81 @@
+# Tex — plan
+
+Tex is a small, fast macOS text editor built from a hard fork of Zed: one file per window, like TextEdit, with Zed's editor, optional vim mode, `settings.json` and themes.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Upstream | Hard fork. Delete code and crates freely. No upstream merges. |
+| Targets | Feels instant on an Apple Silicon Mac. We track: stripped binary size, time to first window, RSS for 1 and 20 windows. |
+| Windows | One file per window, all in one process. No tabs, panes, docks, project or file tree. |
+| Restore | Reopen every window on relaunch, including untitled and unsaved documents. |
+| Saving | Zed-style: explicit ⌘S for named files; unsaved edits survive quitting and come back on relaunch. |
+| Terminal | `tex <file>…` command: a small wrapper around `open -a Tex`. |
+| Keymap | macOS defaults + vim only. No VS Code/Sublime/JetBrains presets. |
+| Builds | `script/bundle-tex-mac` works on your Mac; a GitHub Actions macOS arm64 job builds the same `.app` as a downloadable artifact. |
+| Highlighting | Plain text, Markdown, JSON/JSONC, YAML, Rust, JavaScript, TypeScript/TSX. |
+| Markdown | No separate preview. Inline styling in the editor itself: bold, italic and code-span styling, bold headings, and a hanging indent for wrapped list items. Tables stay as plain highlighted text (column alignment would fight with editing). |
+| Editor features kept | Command palette, find/replace (with regex), multi-cursor, go to line, soft wrap, folding, indent guides, vim mode, and the vim `:` command line. |
+| Workflow | Each phase: build on `claude/eager-hypatia-8pr1l8` → verification sub-agent checks it against this plan → PR → review sub-agent (Karpathy guidelines) → fixes → merge → next phase. |
+| Dropped | Helix mode, LSP, git, terminal, debugger, collab/calls, AI/agent/edit prediction, extensions (and wasmtime), tasks, auto-update, telemetry, crash reporting, settings UI, settings validation, spell check. |
+| Config | Its own folder: `~/.config/tex/` (`settings.json`, `keymap.json`, `themes/`). |
+| Identity | Name "Tex", Apple Silicon only, ad-hoc signed at first (Developer ID later). |
+| Linux | Keeps compiling and the tests run there (for development and CI). It's not shipped. |
+| Fonts | Keep the bundled Lilex and IBM Plex. |
+
+## Phases
+
+### Phase 0 — Baseline and guardrails
+- Add the `README.md` notice lines required by `AGENTS.md`.
+- New crate `crates/tex`, with its binary root named explicitly.
+- `script/tex-metrics`: measures binary size, the dependency count and time to first frame (macOS: `--measure-startup` flag).
+- `script/tex-check-deps`: fails if forbidden crates (wasmtime, alacritty_terminal, libsqlite3-sys, lsp, git2/gix, reqwest, tokio, livekit, …) show up in `cargo tree -p tex`. Reports only, while Phase 2 is unfinished; enforced from then on.
+- Replace Zed's 47 GitHub workflows with a minimal CI (Linux check/test for `tex`, macOS arm64 `.app` artifact), so PRs don't trigger Zed's pipelines.
+
+### Phase 1 — A working app on the existing crates
+- `DocumentWindow` view: `Editor` + buffer search bar + status bar (vim mode, line:column, language) + modal layer (command palette, go to line, theme selector).
+- `Document` model: load and save through `fs`, keeping encoding and line endings; external-change detection and reload; untitled documents; Close with "save changes?" prompt.
+- Language detection from the file extension, using a trimmed grammar set.
+- Markdown inline styling: Tex-level syntax overrides for `emphasis.markup` (italic), `emphasis.strong.markup` and `title.markup` (bold), `text.literal.markup` (code background); hanging indent for wrapped list items.
+- Keymap additions (see below).
+- App menus (Tex, File incl. Open Recent, Edit, View, Window), dock menu, Finder/`open` events, reuse the running instance, cascading new windows, focus an existing window when its file is opened again.
+- Settings and keymap loaded from `~/.config/tex`, with live reload; theme loading; vim mode toggle.
+- `script/bundle-tex-mac`: `.app` with `Info.plist` (document types), icon, ad-hoc `codesign`.
+
+### Phase 2 — Dependency surgery (biggest payoff first; tests must stay green after each step)
+1. tree-sitter without `wasm` (drops wasmtime); trim `grammars` to the kept languages.
+2. `editor`: remove LSP features (completions, hover, code actions, inlays, semantic tokens, signature help, document links/colors/symbols, code lens, runnables), git/diff, debugger hover, edit prediction, breadcrumbs, client/rpc/telemetry, `db` persistence, split diff view.
+3. `workspace`: shrink in place to a single-item window that keeps the API used by vim/search/picker/command palette (`register_action`, `active_item_as`, `toggle_modal`, …). Remove project, panes, docks, notifications→minimal, remote, session db.
+4. `language`: remove lsp, task, http_client, toolchains. `fs`: remove git, trash and the tar/archive code.
+5. `settings_content`/`settings`: remove agent, language_model, terminal, project, extension, title bar, etc.; remove the migrator if it becomes unused.
+6. `vim`, `search`, `picker`, `command_palette`, `markdown_preview`: remove the project/workspace-heavy paths (project search, neovim test backend stays test-only, helix).
+7. Delete all crates that are no longer used, plus Zed's CI workflows, collab, docs, and extensions.
+8. Minimal CI: Linux build + tests + clippy + dependency check; macOS arm64 job that builds the `.app` and uploads it as an artifact.
+
+### Phase 3 — TextEdit behaviour
+- State in `~/Library/Application Support/Tex/`: window list, frames, cursor/scroll, and the contents of unsaved and untitled documents (plain files + a JSON index, no SQLite).
+- Restore on launch; write state with a debounce while editing and on quit.
+- Open Recent persisted.
+- `tex` CLI wrapper installed from the app menu (symlink into `/usr/local/bin` or `~/.local/bin`).
+
+### Phase 4 — Performance
+- Profile startup: open the first window before loading themes/keymaps/grammars that aren't needed yet; parse grammars lazily.
+- Measure memory per window; share language registry, theme and fonts across windows.
+- Release profile: `lto = "fat"`, `codegen-units = 1`, `strip`, `panic` behaviour reviewed, `debug = false`; try `opt-level = "s"` for cold crates.
+
+## Keymap: macOS conventions Zed's keymap lacks or uses differently
+
+| Shortcut | macOS / TextEdit meaning | In Zed today | Tex |
+|---|---|---|---|
+| ⌘N | New window | New tab | New untitled window |
+| ⌘\` / ⇧⌘\` | Cycle windows | Unbound | Cycle through Tex windows |
+| ⇧⌘T | — (Safari: reopen closed) | Reopen closed tab | Reopen last closed window |
+| ⌘P | Print | File finder | Open Recent picker (no printing) |
+| ⌘B / ⌘I | Bold / italic | Left dock / signature help | In Markdown: wrap selection in `**`/`_` |
+| ⌘J | Jump to selection | Bottom dock | Scroll cursor to centre |
+| ⌘R, ⌘T | — | Right dock, symbols | Unbound (freed) |
+| ⌥⌘F | Find and replace | Keymap editor only | Open find with replace |
+| ⌃O | Open line (Cocoa) | Unbound | Insert newline after cursor |
+| ⌃⌘F | Full screen | Bound | Kept |
+| ⌘, | Settings | Settings UI | Open `settings.json` |
