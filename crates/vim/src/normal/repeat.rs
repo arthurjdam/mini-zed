@@ -410,8 +410,6 @@ impl Vim {
 
 #[cfg(test)]
 mod test {
-    use editor::test::editor_lsp_test_context::EditorLspTestContext;
-    use futures::StreamExt;
     use indoc::indoc;
 
     use gpui::EntityInputHandler;
