@@ -43,9 +43,7 @@ impl Editor {
                 .filter(|_| self.is_empty(cx))
                 .unwrap_or(&self.display_map);
 
-            if display_map.update(cx, |map, cx| map.set_font(font, font_size, cx)) {
-                self.inlay_hint_visibility_changed(cx);
-            }
+            display_map.update(cx, |map, cx| map.set_font(font, font_size, cx));
         }
         self.style = Some(style);
     }
@@ -196,21 +194,6 @@ impl Editor {
         }
     }
 
-    pub fn set_show_code_actions(&mut self, show_code_actions: bool, cx: &mut Context<Self>) {
-        self.show_code_actions = Some(show_code_actions);
-        cx.notify();
-    }
-
-    pub fn set_show_runnables(&mut self, show_runnables: bool, cx: &mut Context<Self>) {
-        self.show_runnables = Some(show_runnables);
-        cx.notify();
-    }
-
-    pub fn set_show_breakpoints(&mut self, show_breakpoints: bool, cx: &mut Context<Self>) {
-        self.show_breakpoints = Some(show_breakpoints);
-        cx.notify();
-    }
-
     pub fn set_show_diff_review_button(&mut self, show: bool, cx: &mut Context<Self>) {
         self.show_diff_review_button = show;
         cx.notify();
@@ -284,9 +267,6 @@ impl Editor {
                 wrap_width_changed || indent_changed
             })
         };
-        if changed {
-            self.inlay_hint_visibility_changed(cx);
-        }
         changed
     }
 

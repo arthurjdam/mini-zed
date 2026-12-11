@@ -111,10 +111,6 @@ impl Vim {
             let display_snapshot = editor.display_map.update(cx, |map, cx| map.snapshot(cx));
             let old_top = editor.scroll_top_display_point(&display_snapshot, cx);
 
-            if editor.scroll_hover(amount, window, cx) {
-                return;
-            }
-
             let full_page_up = amount.is_full_page() && amount.direction().is_upwards();
             let amount = match (amount.is_full_page(), editor.visible_line_count()) {
                 (true, Some(visible_line_count)) => {

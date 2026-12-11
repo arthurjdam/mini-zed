@@ -1,7 +1,6 @@
 //! This module contains all actions supported by [`Editor`].
 use super::*;
 use gpui::{Action, actions};
-use project::project_settings::GoToDiagnosticSeverityFilter;
 use schemars::JsonSchema;
 use util::serde::default_true;
 
@@ -88,55 +87,6 @@ pub struct MoveToEndOfLine {
 pub struct SelectToEndOfLine {
     #[serde(default)]
     pub(super) stop_at_soft_wraps: bool,
-}
-
-/// Toggles the display of available code actions at the cursor position.
-#[derive(PartialEq, Clone, Deserialize, Default, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct ToggleCodeActions {
-    // Source from which the action was deployed.
-    #[serde(default)]
-    #[serde(skip)]
-    pub deployed_from: Option<CodeActionSource>,
-    // Run first available task if there is only one.
-    #[serde(default)]
-    #[serde(skip)]
-    pub quick_launch: bool,
-}
-
-#[derive(PartialEq, Clone, Debug)]
-pub enum CodeActionSource {
-    Indicator(DisplayRow),
-    RunMenu(DisplayRow),
-    QuickActionBar,
-}
-
-/// Confirms and accepts the currently selected completion suggestion.
-#[derive(PartialEq, Clone, Deserialize, Default, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct ConfirmCompletion {
-    #[serde(default)]
-    pub item_ix: Option<usize>,
-}
-
-/// Composes multiple completion suggestions into a single completion.
-#[derive(PartialEq, Clone, Deserialize, Default, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct ComposeCompletion {
-    #[serde(default)]
-    pub item_ix: Option<usize>,
-}
-
-/// Confirms and applies the currently selected code action.
-#[derive(PartialEq, Clone, Deserialize, Default, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct ConfirmCodeAction {
-    #[serde(default)]
-    pub item_ix: Option<usize>,
 }
 
 /// Toggles comment markers for the selected lines.
@@ -306,15 +256,6 @@ pub struct CutToEndOfLine {
 #[action(namespace = editor)]
 pub struct FoldAtLevel(pub u32);
 
-/// Spawns the nearest available task from the current cursor position.
-#[derive(PartialEq, Clone, Deserialize, Default, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct SpawnNearestTask {
-    #[serde(default)]
-    pub reveal: task::RevealStrategy,
-}
-
 #[derive(Clone, PartialEq, Action)]
 #[action(no_json, no_register)]
 pub struct DiffClipboardWithSelectionData {
@@ -337,26 +278,6 @@ pub struct SplitSelectionIntoLines {
     /// Keep the text selected after splitting instead of collapsing to cursors.
     #[serde(default)]
     pub keep_selections: bool,
-}
-
-/// Expands the diagnostic under the cursor, if any, in case diagnostics are not
-/// yet active. Otherwise, goes to the next diagnostic in the file.
-#[derive(PartialEq, Clone, Default, Debug, Deserialize, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct GoToDiagnostic {
-    #[serde(default)]
-    pub severity: GoToDiagnosticSeverityFilter,
-}
-
-/// Expands the diagnostic under the cursor, if any, in case diagnostics are not
-/// yet active. Otherwise, goes to the previous diagnostic in the file.
-#[derive(PartialEq, Clone, Default, Debug, Deserialize, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct GoToPreviousDiagnostic {
-    #[serde(default)]
-    pub severity: GoToDiagnosticSeverityFilter,
 }
 
 /// Adds a cursor above the current selection.
@@ -397,8 +318,6 @@ pub struct InsertSnippet {
 actions!(
     debugger,
     [
-        /// Runs program execution to the current cursor position.
-        RunToCursor,
         /// Evaluates the selected text in the debugger context.
         EvaluateSelectedText
     ]
@@ -443,26 +362,8 @@ actions!(
         BlameHover,
         /// Cancels the current operation.
         Cancel,
-        /// Cancels the running flycheck operation.
-        CancelFlycheck,
         /// Cancels pending language server work.
         CancelLanguageServerWork,
-        /// Clears flycheck results.
-        ClearFlycheck,
-        /// Confirms the rename operation.
-        ConfirmRename,
-        /// Confirms completion by inserting at cursor.
-        ConfirmCompletionInsert,
-        /// Confirms completion by replacing existing text.
-        ConfirmCompletionReplace,
-        /// Navigates to the first item in the context menu.
-        ContextMenuFirst,
-        /// Navigates to the last item in the context menu.
-        ContextMenuLast,
-        /// Navigates to the next item in the context menu.
-        ContextMenuNext,
-        /// Navigates to the previous item in the context menu.
-        ContextMenuPrevious,
         /// Converts indentation from tabs to spaces.
         ConvertIndentationToSpaces,
         /// Converts indentation from spaces to tabs.
@@ -533,8 +434,6 @@ actions!(
         /// Toggles all diff hunks in the editor. Collapses all hunks if any are
         /// currently expanded, otherwise expands all hunks.
         ToggleAllDiffHunks,
-        /// Expands macros recursively at cursor position.
-        ExpandMacroRecursively,
         /// Finds the next match in the search.
         FindNextMatch,
         /// Finds the previous match in the search.
@@ -587,28 +486,10 @@ actions!(
         ToggleFoldRecursive,
         /// Toggles all folds in a buffer or all excerpts in multibuffer.
         ToggleFoldAll,
-        /// Formats the entire document.
-        Format,
-        /// Formats only the selected text.
-        ///
-        /// This action is only available when the active formatter can format ranges.
-        /// When using a language server, this sends an LSP range formatting request for each
-        /// selection, and is hidden when the selected buffer's configured language server does
-        /// not advertise range-formatting support. When using Prettier, Prettier's own range
-        /// formatting is used to format the encompassing range of all selections, and resulting
-        /// edits outside the selected ranges are discarded. External command formatters do not
-        /// support range formatting and are skipped.
-        FormatSelections,
-        /// Goes to declaration in a split pane.
-        GoToDeclarationSplit,
-        /// Goes to definition in a split pane.
-        GoToDefinitionSplit,
         /// Goes to the next diff hunk.
         GoToHunk,
         /// Goes to the previous diff hunk.
         GoToPreviousHunk,
-        /// Goes to implementation in a split pane.
-        GoToImplementationSplit,
         /// Goes to the next bookmark in the file.
         GoToNextBookmark,
         /// Goes to the next change in the file.
@@ -623,30 +504,10 @@ actions!(
         GoToNextSymbol,
         /// Goes to the previous symbol.
         GoToPreviousSymbol,
-        /// Goes to the next reference to the symbol under the cursor.
-        GoToNextReference,
-        /// Goes to the previous reference to the symbol under the cursor.
-        GoToPreviousReference,
-        /// Goes to type definition in a split pane.
-        GoToTypeDefinitionSplit,
-        /// Goes to the next document highlight.
-        GoToNextDocumentHighlight,
-        /// Goes to the previous document highlight.
-        GoToPreviousDocumentHighlight,
         /// Scrolls down by half a page.
         HalfPageDown,
         /// Scrolls up by half a page.
         HalfPageUp,
-        /// Shows hover information for the symbol at cursor.
-        Hover,
-        /// Expands the selected debugger hover entry.
-        DebuggerHoverExpandSelected,
-        /// Collapses the selected debugger hover entry.
-        DebuggerHoverCollapseSelected,
-        /// Selects the next debugger hover entry.
-        DebuggerHoverSelectNext,
-        /// Selects the previous debugger hover entry.
-        DebuggerHoverSelectPrevious,
         /// Increases indentation of selected lines.
         Indent,
         /// Inserts a UUID v4 at cursor position.
@@ -745,8 +606,6 @@ actions!(
         OpenSelectionsInMultibuffer,
         /// Opens the URL at cursor position.
         OpenUrl,
-        /// Organizes import statements.
-        OrganizeImports,
         /// Decreases indentation of selected lines.
         Outdent,
         /// Automatically adjusts indentation based on context.
@@ -763,10 +622,6 @@ actions!(
         Redo,
         /// Redoes the last selection change.
         RedoSelection,
-        /// Renames the symbol at cursor.
-        Rename,
-        /// Restarts the language server for the current file.
-        RestartLanguageServer,
         /// Reverses the order of selected lines.
         ReverseLines,
         /// Reloads the file from disk.
@@ -777,8 +632,6 @@ actions!(
         RotateSelectionsBackward,
         /// Rotates selections or lines forward.
         RotateSelectionsForward,
-        /// Runs flycheck diagnostics.
-        RunFlycheck,
         /// Scrolls the cursor to the bottom of the viewport.
         ScrollCursorBottom,
         /// Scrolls the cursor to the center of the viewport.
@@ -843,28 +696,16 @@ actions!(
         SelectToStartOfParagraph,
         /// Extends selection up.
         SelectUp,
-        /// Shows code completion suggestions at the cursor position.
-        ShowCompletions,
         /// Shows the system character palette.
         ShowCharacterPalette,
-        /// Shows signature help for the current function.
-        ShowSignatureHelp,
-        /// Shows word completions.
-        ShowWordCompletions,
         /// Randomly shuffles selected lines.
         ShuffleLines,
-        /// Navigates to the next signature in the signature help popup.
-        SignatureHelpNext,
-        /// Navigates to the previous signature in the signature help popup.
-        SignatureHelpPrevious,
         /// Sorts selected lines by length.
         SortLinesByLength,
         /// Sorts selected lines case-insensitively.
         SortLinesCaseInsensitive,
         /// Sorts selected lines case-sensitively.
         SortLinesCaseSensitive,
-        /// Stops the language server for the current file.
-        StopLanguageServer,
         /// Switches between source and header files.
         SwitchSourceHeader,
         /// Inserts a tab character or indents.
@@ -887,8 +728,6 @@ actions!(
         EnableBreakpoint,
         /// Edits the log message for a breakpoint.
         EditLogBreakpoint,
-        /// Toggles automatic signature help.
-        ToggleAutoSignatureHelp,
         /// Toggles inline git blame display.
         ToggleGitBlameInline,
         /// Opens the git commit for the blame at cursor.
@@ -897,20 +736,8 @@ actions!(
         BlameRevision,
         /// Opens a blame of the file at the revision preceding the blame entry at cursor.
         BlamePreviousRevision,
-        /// Toggles the diagnostics panel.
-        ToggleDiagnostics,
         /// Toggles indent guides display.
         ToggleIndentGuides,
-        /// Toggles inlay hints display.
-        ToggleInlayHints,
-        /// Toggles code lens display.
-        ToggleCodeLens,
-        /// Toggles semantic highlights display.
-        ToggleSemanticHighlights,
-        /// Toggles inline values display.
-        ToggleInlineValues,
-        /// Toggles inline diagnostics display.
-        ToggleInlineDiagnostics,
         /// Toggles line numbers display.
         ToggleLineNumbers,
         /// Toggles the minimap display.
@@ -928,8 +755,6 @@ actions!(
         SubmitDiffReviewComment,
         /// Toggles the expanded state of the comments section in the overlay.
         ToggleReviewCommentsExpanded,
-        /// Sends all stored review comments to the Agent panel.
-        SendReviewToAgent,
         /// Toggles the selection menu.
         ToggleSelectionMenu,
         /// Toggles soft wrap mode.
@@ -957,8 +782,6 @@ actions!(
         UnwrapSyntaxNode,
         /// Wraps selections in tag specified by language.
         WrapSelectionsInTag,
-        /// Wraps selections in an expanded Emmet abbreviation.
-        WrapWithAbbreviation,
         /// Aligns selections from different rows into the same column
         AlignSelections,
         /// Saves the current location to navigation history.
@@ -967,72 +790,6 @@ actions!(
         ToggleBreadcrumb,
     ]
 );
-
-/// Goes to the definition of the symbol at cursor.
-#[derive(PartialEq, Clone, Default, Deserialize, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct GoToDefinition {
-    /// Where to show the definitions. Falls back to the `lsp_results_location`
-    /// setting when omitted. A single result is always opened directly.
-    #[serde(default)]
-    pub open_results_in: Option<OpenResultsIn>,
-}
-
-/// Goes to the declaration of the symbol at cursor.
-#[derive(PartialEq, Clone, Default, Deserialize, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct GoToDeclaration {
-    /// Where to show the declarations. Falls back to the `lsp_results_location`
-    /// setting when omitted. A single result is always opened directly.
-    #[serde(default)]
-    pub open_results_in: Option<OpenResultsIn>,
-}
-
-/// Goes to the implementation of the symbol at cursor.
-#[derive(PartialEq, Clone, Default, Deserialize, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct GoToImplementation {
-    /// Where to show the implementations. Falls back to the `lsp_results_location`
-    /// setting when omitted. A single result is always opened directly.
-    #[serde(default)]
-    pub open_results_in: Option<OpenResultsIn>,
-}
-
-/// Goes to the type definition of the symbol at cursor.
-#[derive(PartialEq, Clone, Default, Deserialize, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct GoToTypeDefinition {
-    /// Where to show the definitions. Falls back to the `lsp_results_location`
-    /// setting when omitted. A single result is always opened directly.
-    #[serde(default)]
-    pub open_results_in: Option<OpenResultsIn>,
-}
-
-/// Finds all references to the symbol at cursor.
-#[derive(PartialEq, Clone, Deserialize, JsonSchema, Action)]
-#[action(namespace = editor)]
-#[serde(deny_unknown_fields)]
-pub struct FindAllReferences {
-    #[serde(default = "default_true")]
-    pub always_open_multibuffer: bool,
-    /// Where to show the references. Falls back to the `lsp_results_location`
-    /// setting when omitted. A single result is always opened directly.
-    #[serde(default)]
-    pub open_results_in: Option<OpenResultsIn>,
-}
-
-impl Default for FindAllReferences {
-    fn default() -> Self {
-        Self {
-            always_open_multibuffer: true,
-            open_results_in: None,
-        }
-    }
-}
 
 /// Edits a stored review comment inline.
 #[derive(PartialEq, Clone, Deserialize, JsonSchema, Action)]

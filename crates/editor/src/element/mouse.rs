@@ -16,13 +16,13 @@ use sum_tree::Bias;
 use text::SelectionGoal;
 use util::{RangeExt, debug_panic};
 
-use super::{EditorElement, EditorLayout, LineNumberLayout, PositionMap, SplitSide};
+use super::{EditorElement, EditorLayout, LineNumberLayout, PositionMap};
 use crate::{
     CURSORS_VISIBLE_FOR, ColumnarMode, DisplayDiffHunk, DisplayPoint, DisplayRow, Editor,
-    EditorSettings, EditorSnapshot, GutterHoverButton, HoveredCursor, JumpData,
+    EditorSettings, EditorSnapshot, HoveredCursor, JumpData,
     PhantomDiffReviewIndicator, SelectPhase, Selection, SelectionDragState,
     display_map::ToDisplayPoint, editor_settings::DoubleClickInMultibuffer,
-    hover_popover::hover_at, inlays::inlay_hints::HintTarget, mouse_context_menu,
+    mouse_context_menu,
     scroll::ScrollPixelOffset,
 };
 
@@ -31,7 +31,6 @@ impl EditorElement {
         editor: &mut Editor,
         event: &MouseMoveEvent,
         position_map: &PositionMap,
-        split_side: Option<SplitSide>,
         window: &mut Window,
         cx: &mut Context<Editor>,
     ) {
@@ -167,114 +166,20 @@ impl EditorElement {
             cx.notify();
         }
 
-        // Don't show breakpoint indicator when diff review indicator is active on this row
-        let is_on_diff_review_button_row = diff_review_indicator.is_some_and(|indicator| {
-            let start_row = indicator
-                .start
-                .to_display_point(&position_map.snapshot.display_snapshot)
-                .row();
-            indicator.is_active && start_row == valid_point.row()
-        });
-
-        let gutter_hover_button = if gutter_hovered
-            && !is_on_diff_review_button_row
-            && split_side != Some(SplitSide::Left)
-        {
-            let buffer_anchor = position_map
-                .snapshot
-                .display_point_to_anchor(valid_point, Bias::Left);
-
-            // Breakpoints and bookmarks are keyed by absolute file path, so the
-            // gutter button would be a no-op for buffers without a worktree file
-            // (e.g. untitled buffers). Hide it there.
-            if position_map
-                .snapshot
-                .buffer_snapshot()
-                .anchor_to_buffer_anchor(buffer_anchor)
-                .is_some_and(|(_, buffer_snapshot)| {
-                    project::File::from_dyn(buffer_snapshot.file()).is_some()
-                })
-            {
-                let is_visible = editor
-                    .gutter_hover_button
-                    .0
-                    .is_some_and(|indicator| indicator.is_active);
-
-                if !is_visible {
-                    editor.gutter_hover_button.1.get_or_insert_with(|| {
-                        cx.spawn(async move |this, cx| {
-                            cx.background_executor()
-                                .timer(Duration::from_millis(200))
-                                .await;
-
-                            this.update(cx, |this, cx| {
-                                if let Some(indicator) = this.gutter_hover_button.0.as_mut() {
-                                    indicator.is_active = true;
-                                    cx.notify();
-                                }
-                            })
-                            .ok();
-                        })
-                    });
-                }
-
-                Some(GutterHoverButton {
-                    display_row: valid_point.row(),
-                    is_active: is_visible,
-                })
-            } else {
-                editor.gutter_hover_button.1 = None;
-                None
-            }
-        } else if editor.has_mouse_context_menu() {
-            editor.gutter_hover_button.1 = None;
-            editor.gutter_hover_button.0
-        } else {
-            editor.gutter_hover_button.1 = None;
-            None
-        };
-
-        if &gutter_hover_button != &editor.gutter_hover_button.0 {
-            editor.gutter_hover_button.0 = gutter_hover_button;
-            cx.notify();
-        }
-
-        // Don't trigger hover popover if mouse is hovering over context menu
         if text_hovered {
-            let hint_glyph = position_map.inlay_hint_glyph_for_position(event.position);
             editor.update_hovered_link(
                 point_for_position,
-                hint_glyph,
-                Some(event.position),
                 &position_map.snapshot,
                 modifiers,
                 window,
                 cx,
             );
 
-            if hint_glyph.is_none()
-                && let Some(point) = point_for_position.as_valid()
-            {
-                let anchor = position_map
-                    .snapshot
-                    .buffer_snapshot()
-                    .anchor_before(point.to_offset(&position_map.snapshot, Bias::Left));
-                hover_at(editor, Some(anchor), Some(event.position), window, cx);
+            if let Some(point) = point_for_position.as_valid() {
                 Self::update_visible_cursor(editor, point, position_map, window, cx);
-            } else {
-                editor.update_inlay_link_and_hover_points(
-                    &position_map.snapshot,
-                    hint_glyph,
-                    Some(event.position),
-                    modifiers.secondary(cx),
-                    modifiers.shift,
-                    window,
-                    cx,
-                );
             }
         } else {
             editor.hide_hovered_link(cx);
-            hover_at(editor, None, Some(event.position), window, cx);
         }
     }
 
@@ -459,21 +364,16 @@ impl EditorElement {
         window.on_mouse_event({
             let position_map = layout.position_map.clone();
             let editor = self.editor.clone();
-            let split_side = self.split_side;
-
             move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble {
                     editor.update(cx, |editor, cx| {
-                        if editor.hover_state.focused(window, cx) {
-                            return;
-                        }
                         if event.pressed_button == Some(MouseButton::Left)
                             || event.pressed_button == Some(MouseButton::Middle)
                         {
                             Self::mouse_dragged(editor, event, &position_map, window, cx)
                         }
 
-                        Self::mouse_moved(editor, event, &position_map, split_side, window, cx)
+                        Self::mouse_moved(editor, event, &position_map, window, cx)
                     });
                 }
             }
@@ -608,51 +508,7 @@ impl EditorElement {
             return;
         }
 
-        let hint_glyph = text_hitbox
-            .is_hovered(window)
-            .then(|| position_map.inlay_hint_glyph_for_position(event.position))
-            .flatten();
-        if !event.modifiers.modified()
-            && editor
-                .hovered_inlay_hint_command()
-                .is_some_and(|command| command.contains_glyph(&position_map.snapshot, hint_glyph))
-        {
-            cx.stop_propagation();
-            return;
-        }
-
         let is_singleton = editor.buffer().read(cx).is_singleton();
-        let double_click_selects = is_singleton
-            || EditorSettings::get_global(cx).double_click_in_multibuffer
-                == DoubleClickInMultibuffer::Select;
-
-        if click_count == 2
-            && double_click_selects
-            && !modifiers.modified()
-            && let Some((hint, offset_in_hint)) =
-                hint_glyph.and_then(|glyph| position_map.snapshot.inlay_hint_at(glyph))
-            && let Some(buffer_id) = hint
-                .position
-                .raw_text_anchor()
-                .map(|anchor| anchor.buffer_id)
-        {
-            let resolved = editor.is_inlay_hint_resolved(buffer_id, hint.id, cx);
-            let accepting = editor.apply_inlay_hint_text_edits(
-                [HintTarget {
-                    buffer_id,
-                    hint_id: hint.id,
-                    position: hint.position,
-                }]
-                .into_iter(),
-                Some(offset_in_hint),
-                window,
-                cx,
-            );
-            if accepting && resolved {
-                cx.stop_propagation();
-                return;
-            }
-        }
 
         if EditorSettings::get_global(cx)
             .drag_and_drop_selection
@@ -800,22 +656,6 @@ impl EditorElement {
         cx: &mut Context<Editor>,
     ) {
         if position_map.gutter_hitbox.is_hovered(window) {
-            let gutter_right_padding = editor.gutter_dimensions.right_padding;
-            let hitbox = &position_map.gutter_hitbox;
-
-            if event.position.x <= hitbox.bounds.right() - gutter_right_padding
-                // Don't show the gutter_context_menu in collab notes
-                && editor.project.is_some()
-            {
-                let point_for_position = position_map.point_for_position(event.position);
-                editor.set_gutter_context_menu(
-                    point_for_position.nearest_valid.row(),
-                    None,
-                    event.position,
-                    window,
-                    cx,
-                );
-            }
             return;
         }
 
@@ -991,12 +831,6 @@ impl EditorElement {
                 && mouse_event.up.click_count == 1
                 && !mouse_event.down.modifiers.modified()
                 && !mouse_event.up.modifiers.modified()
-                && editor.activate_hovered_inlay_hint_command(
-                    &position_map.snapshot,
-                    position_map.inlay_hint_glyph_for_position(mouse_event.down.position),
-                    position_map.inlay_hint_glyph_for_position(mouse_position),
-                    cx,
-                )
             {
                 editor.selection_drag_state = SelectionDragState::None;
                 cx.stop_propagation();
@@ -1004,7 +838,7 @@ impl EditorElement {
             }
 
             if hovered_link_modifier && mouse_down_hovered_link_modifier {
-                editor.handle_click_hovered_link(point, event.modifiers(), window, cx);
+                editor.handle_click_hovered_link(point, window, cx);
                 editor.selection_drag_state = SelectionDragState::None;
                 cx.stop_propagation();
             }
@@ -1027,7 +861,7 @@ impl EditorElement {
 
         if force_click_possible && text_hitbox.is_hovered(window) {
             let point = position_map.point_for_position(event.position);
-            editor.handle_click_hovered_link(point, event.modifiers, window, cx);
+            editor.handle_click_hovered_link(point, window, cx);
             editor.selection_drag_state = SelectionDragState::None;
             cx.stop_propagation();
         }

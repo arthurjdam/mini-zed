@@ -236,8 +236,6 @@ impl Editor {
                     s.select_anchors(selection_anchors);
                 });
             }
-
-            this.trigger_completion_on_input(text, true, window, cx);
         });
     }
 
