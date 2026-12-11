@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Lists crates in the `tex` dependency tree that Tex must not depend on.
+# Usage: script/tex-check-deps [--enforce] [--target <triple>]
+# Without --enforce it only reports, because the dependency surgery is still in progress.
+set -euo pipefail
+
+enforce=false
+target=aarch64-apple-darwin
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --enforce) enforce=true; shift ;;
+    --target) target="$2"; shift 2 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+forbidden=(
+  alacritty_terminal
+  async-tungstenite
+  aws-config
+  cranelift-codegen
+  dap
+  extension
+  git
+  git2
+  gix
+  libsqlite3-sys
+  livekit
+  lsp
+  node_runtime
+  reqwest
+  rpc
+  sqlez
+  telemetry
+  tokio
+  wasmtime
+  webrtc-sys
+)
+
+crates=$(cargo tree -p tex -e normal --prefix none --target "$target" \
+  | sed -E 's/ v[0-9].*//' | sort -u)
+
+echo "tex depends on $(wc -l <<<"$crates") crates for $target"
+
+found=()
+for crate in "${forbidden[@]}"; do
+  if grep -qx "$crate" <<<"$crates"; then
+    found+=("$crate")
+  fi
+done
+
+if [[ ${#found[@]} -eq 0 ]]; then
+  echo "no forbidden crates"
+  exit 0
+fi
+
+echo "forbidden crates present: ${found[*]}"
+if $enforce; then
+  exit 1
+fi
