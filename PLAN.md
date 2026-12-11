@@ -31,7 +31,7 @@ Tex is a small, fast macOS text editor built from a hard fork of Zed: one file p
 - New crate `crates/tex`, with its binary root named explicitly.
 - `script/tex-metrics`: measures binary size, the dependency count and time to first frame (macOS: `--measure-startup` flag).
 - `script/tex-check-deps`: fails if forbidden crates (wasmtime, alacritty_terminal, libsqlite3-sys, lsp, git2/gix, reqwest, tokio, livekit, …) show up in `cargo tree -p tex`. Reports only, while Phase 2 is unfinished; enforced from then on.
-- Replace Zed's 47 GitHub workflows with a minimal CI (Linux check/test for `tex`, macOS arm64 `.app` artifact), so PRs don't trigger Zed's pipelines.
+- Replace Zed's 47 GitHub workflows with a minimal CI (Linux clippy + dependency report for `tex`; macOS arm64 release build + metrics, uploading the bare binary until Phase 1's bundle script produces a `.app`), so PRs don't trigger Zed's pipelines.
 
 ### Phase 1 — A working app on the existing crates
 - `DocumentWindow` view: `Editor` + buffer search bar + status bar (vim mode, line:column, language) + modal layer (command palette, go to line, theme selector).

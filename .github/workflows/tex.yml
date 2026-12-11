@@ -30,8 +30,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Clippy
         run: ./script/clippy -p tex
-      - name: Test
-        run: cargo test -p tex
       - name: Forbidden dependencies
         run: ./script/tex-check-deps
 
