@@ -1,0 +1,47 @@
+name: tex
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig-dev libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: ./script/clippy -p tex
+      - name: Forbidden dependencies
+        run: ./script/tex-check-deps
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p tex
+      - name: Metrics
+        run: ./script/tex-metrics --skip-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tex-macos-arm64
+          path: target/release/tex

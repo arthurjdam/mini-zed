@@ -1,0 +1,18 @@
+[package]
+name = "tex"
+description = "A small, fast, one-file-per-window text editor."
+edition.workspace = true
+version = "0.1.0"
+publish.workspace = true
+license = "GPL-3.0-or-later"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "tex"
+path = "src/main.rs"
+
+[dependencies]
+gpui.workspace = true
+gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }

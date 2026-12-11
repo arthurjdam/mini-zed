@@ -203,6 +203,7 @@ members = [
     "crates/telemetry_events",
     "crates/terminal",
     "crates/terminal_view",
+    "crates/tex",
     "crates/text",
     "crates/theme",
     "crates/theme_extension",

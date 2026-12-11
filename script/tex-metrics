@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Prints size and dependency metrics for a release build of Tex.
+# On a machine with a display it also measures time to first frame (average of 5 runs).
+# Usage: script/tex-metrics [--skip-build]
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [[ "${1:-}" != "--skip-build" ]]; then
+  cargo build --release -p tex
+fi
+
+binary=target/release/tex
+stripped=$(mktemp)
+trap 'rm -f "$stripped"' EXIT
+cp "$binary" "$stripped"
+strip "$stripped"
+
+file_size() {
+  wc -c <"$1" | tr -d ' '
+}
+
+echo "binary_bytes=$(file_size "$binary")"
+echo "stripped_binary_bytes=$(file_size "$stripped")"
+echo "dependency_crates_macos=$(cargo tree -p tex -e normal --prefix none --target aarch64-apple-darwin | sed -E 's/ v[0-9].*//' | sort -u | wc -l | tr -d ' ')"
+
+if [[ "$(uname)" == "Darwin" || -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  total=0
+  runs=5
+  for _ in $(seq "$runs"); do
+    # perl's alarm is a portable timeout: a window server that never presents a frame must not hang CI.
+    milliseconds=$(perl -e 'alarm shift; exec @ARGV' 30 "$binary" --measure-startup | sed -n 's/^first_frame_ms=//p' || true)
+    if [[ -z "$milliseconds" ]]; then
+      echo "first_frame_ms_average=failed (no frame within 30s)"
+      exit 0
+    fi
+    total=$((total + milliseconds))
+  done
+  echo "first_frame_ms_average=$((total / runs))"
+else
+  echo "first_frame_ms_average=skipped (no display)"
+fi
