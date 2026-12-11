@@ -1,9 +1,8 @@
-// Zed keymap
+// Tex keymap
 //
-// For information on binding keys, see the Zed
-// documentation: https://zed.dev/docs/key-bindings
+// Tex uses Zed's key binding format: https://zed.dev/docs/key-bindings
 //
-// To see the default key bindings run `zed: open default keymap`
+// To see the default key bindings, run `tex: open default keymap`
 // from the command palette.
 [
   {

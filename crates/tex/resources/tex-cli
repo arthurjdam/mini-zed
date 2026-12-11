@@ -1,0 +1,29 @@
+#!/bin/sh
+# Usage: tex [file…]
+# Opens each file in its own Tex window. Missing files are created first because
+# `open` refuses paths that don't exist.
+set -e
+
+script=$0
+while [ -L "$script" ]; do
+  target=$(readlink "$script")
+  case $target in
+    /*) script=$target ;;
+    *) script=$(dirname "$script")/$target ;;
+  esac
+done
+app=$(cd "$(dirname "$script")/../../.." && pwd)
+
+for file in "$@"; do
+  # `open` has no `--`, so keep a leading dash from being read as an option.
+  case $file in
+    -*) file=./$file ;;
+  esac
+  if [ ! -e "$file" ]; then
+    touch "$file"
+  fi
+  set -- "$@" "$file"
+  shift
+done
+
+exec open -a "$app" "$@"

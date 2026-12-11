@@ -187,6 +187,7 @@ struct WindowTitleNeeds {
     remote: bool,
     app_name: bool,
     branch: bool,
+    item_title: bool,
 }
 
 impl WindowTitleNeeds {
@@ -198,6 +199,7 @@ impl WindowTitleNeeds {
             remote: template.contains("${remoteName}") || template.contains("${remoteHost}"),
             app_name: template.contains("${appName}"),
             branch: template.contains("${branch}"),
+            item_title: template.contains("${itemTitle}"),
         }
     }
 }
@@ -213,6 +215,7 @@ struct WindowTitleContext {
     remote_host: Option<String>,
     app_name: &'static str,
     branch: Option<String>,
+    item_title: Option<String>,
 }
 
 enum WindowTitleTemplatePart<'a> {
@@ -233,6 +236,7 @@ impl WindowTitleContext {
             "remoteHost" => self.remote_host.as_deref(),
             "appName" => Some(self.app_name),
             "branch" => self.branch.as_deref(),
+            "itemTitle" => self.item_title.as_deref(),
             // Unknown placeholders collapse like missing values so imported and
             // native templates follow the same rendering rules.
             _ => None,
@@ -2468,6 +2472,10 @@ impl Workspace {
                 {
                     // Reopening an existing workspace - restore its saved bounds
                     (Some(bounds.0), Some(display))
+                } else if cx.update(|cx| cx.active_window().is_some()) {
+                    // Tex opens a window per document; cascade from the active one instead of
+                    // stacking every new window exactly on top of it.
+                    (None, None)
                 } else if let Some((display, bounds)) =
                     persistence::read_default_window_bounds(&kvp)
                 {
@@ -3611,8 +3619,10 @@ impl Workspace {
         // TODO: If `on_prompt_for_open_path` is set, we should always use it
         // rather than gating on `use_system_path_prompts`. This would let tests
         // inject a mock without also having to disable the setting.
-        if !lister.is_local(cx) || !WorkspaceSettings::get_global(cx).use_system_path_prompts {
-            let prompt = self.on_prompt_for_open_path.take().unwrap();
+        // Apps that register no in-app prompt (Tex) always use the system dialog.
+        let use_in_app_prompt =
+            !lister.is_local(cx) || !WorkspaceSettings::get_global(cx).use_system_path_prompts;
+        if use_in_app_prompt && let Some(prompt) = self.on_prompt_for_open_path.take() {
             let rx = prompt(self, lister, mode, window, cx);
             self.on_prompt_for_open_path = Some(prompt);
             rx
@@ -3645,12 +3655,14 @@ impl Workspace {
                         let rx = workspace.update_in(cx, |workspace, window, cx| {
                             workspace
                                 .show_error(workspace_error::PortalError::new(err.to_string()), cx);
-                            let prompt = workspace.on_prompt_for_open_path.take().unwrap();
+                            let prompt = workspace.on_prompt_for_open_path.take()?;
                             let rx = prompt(workspace, lister, mode, window, cx);
                             workspace.on_prompt_for_open_path = Some(prompt);
-                            rx
+                            Some(rx)
                         })?;
-                        if let Ok(path) = rx.await {
+                        if let Some(rx) = rx
+                            && let Ok(path) = rx.await
+                        {
                             tx.send(path).ok();
                         }
                     }
@@ -3670,11 +3682,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<Option<Vec<PathBuf>>> {
-        if self.project.read(cx).is_via_collab()
+        let use_in_app_prompt = self.project.read(cx).is_via_collab()
             || self.project.read(cx).is_via_remote_server()
-            || !WorkspaceSettings::get_global(cx).use_system_path_prompts
-        {
-            let prompt = self.on_prompt_for_new_path.take().unwrap();
+            || !WorkspaceSettings::get_global(cx).use_system_path_prompts;
+        if use_in_app_prompt && let Some(prompt) = self.on_prompt_for_new_path.take() {
             let rx = prompt(self, lister, suggested_name, window, cx);
             self.on_prompt_for_new_path = Some(prompt);
             return rx;
@@ -3703,12 +3714,14 @@ impl Workspace {
                         workspace
                             .show_error(workspace_error::PortalError::new(err.to_string()), cx);
 
-                        let prompt = workspace.on_prompt_for_new_path.take().unwrap();
+                        let prompt = workspace.on_prompt_for_new_path.take()?;
                         let rx = prompt(workspace, lister, suggested_name, window, cx);
                         workspace.on_prompt_for_new_path = Some(prompt);
-                        rx
+                        Some(rx)
                     })?;
-                    if let Ok(path) = rx.await {
+                    if let Some(rx) = rx
+                        && let Ok(path) = rx.await
+                    {
                         tx.send(path).ok();
                     }
                     return anyhow::Ok(());
@@ -7056,8 +7069,7 @@ impl Workspace {
             self.last_window_title_settings = Some((template.to_string(), separator.to_string()));
         }
         let needs = WindowTitleNeeds::from_template(template);
-        let context =
-            Self::window_title_context(&project, active_project_path.as_ref(), &needs, cx);
+        let context = self.window_title_context(&project, active_project_path.as_ref(), &needs, cx);
         let mut title = render_window_title_format(template, separator, &context);
         // Keep the normal title when a custom template resolves entirely to
         // empty or unknown placeholders.
@@ -7071,7 +7083,7 @@ impl Workspace {
         {
             let needs = WindowTitleNeeds::from_template(default_template);
             let context =
-                Self::window_title_context(&project, active_project_path.as_ref(), &needs, cx);
+                self.window_title_context(&project, active_project_path.as_ref(), &needs, cx);
             title = render_window_title_format(default_template, separator, &context);
         }
 
@@ -7105,6 +7117,7 @@ impl Workspace {
     }
 
     fn window_title_context(
+        &self,
         project: &Project,
         project_path: Option<&ProjectPath>,
         needs: &WindowTitleNeeds,
@@ -7182,6 +7195,12 @@ impl Workspace {
                 ""
             },
             branch,
+            item_title: if needs.item_title {
+                self.active_item(cx)
+                    .map(|item| item.tab_content_text(0, cx).to_string())
+            } else {
+                None
+            },
         }
     }
 
@@ -7869,6 +7888,12 @@ impl Workspace {
 
     pub fn database_id(&self) -> Option<WorkspaceId> {
         self.database_id
+    }
+
+    /// Keeps this workspace and its items out of the database, so it isn't restored with the
+    /// session. Call it before the workspace is first serialized.
+    pub fn disable_serialization(&mut self) {
+        self.database_id = None;
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -13908,6 +13933,7 @@ mod tests {
             remote_host: Some("example.com".to_string()),
             app_name: "Zed",
             branch: Some("main".to_string()),
+            item_title: None,
         };
 
         assert_eq!(
@@ -13964,6 +13990,7 @@ mod tests {
             remote_host: None,
             app_name: "Zed",
             branch: None,
+            item_title: None,
         };
 
         assert_eq!(
@@ -13986,8 +14013,14 @@ mod tests {
             project_name: "project".to_string(),
             app_name: "Zed",
             branch: Some("feature/foo".to_string()),
+            item_title: Some("untitled".to_string()),
             ..Default::default()
         };
+
+        assert_eq!(
+            render_window_title_format("${itemTitle}", " — ", &context),
+            "untitled"
+        );
 
         assert_eq!(
             render_window_title_format("${projectName}${separator}${appName}", " — ", &context),

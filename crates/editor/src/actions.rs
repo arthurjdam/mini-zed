@@ -419,6 +419,12 @@ actions!(
         /// Toggles a block quote (`> `) prefix on the selected lines (or the
         /// current line) while in Markdown files.
         ToggleBlockQuote,
+        /// Wraps each selection in `**`, or removes the `**` around it, while in
+        /// Markdown files.
+        ToggleBold,
+        /// Wraps each selection in `_`, or removes the `_` around it, while in
+        /// Markdown files.
+        ToggleItalic,
     ]
 );
 

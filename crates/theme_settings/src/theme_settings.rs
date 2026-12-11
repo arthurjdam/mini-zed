@@ -179,7 +179,53 @@ fn configured_theme(cx: &mut App) -> Arc<Theme> {
                 .unwrap_or_else(|_| themes.get(DEFAULT_DARK_THEME).unwrap())
         }
     };
-    theme_settings.apply_theme_overrides(theme)
+    theme_settings.apply_theme_overrides(with_markdown_styles(theme))
+}
+
+// Markdown is edited as text, so emphasis, headings and code spans are given a
+// visible shape regardless of whether the theme styles those captures. User
+// theme overrides are applied afterwards and still win.
+fn with_markdown_styles(theme: Arc<Theme>) -> Arc<Theme> {
+    let syntax = &theme.styles.syntax;
+    let base_style = |capture: &str| {
+        syntax
+            .highlight_id(capture)
+            .and_then(|highlight_id| syntax.get(highlight_id as usize))
+            .copied()
+            .unwrap_or_default()
+    };
+
+    let italic = HighlightStyle {
+        font_style: Some(gpui::FontStyle::Italic),
+        ..base_style("emphasis.markup")
+    };
+    let strong = HighlightStyle {
+        font_weight: Some(gpui::FontWeight::BOLD),
+        ..base_style("emphasis.strong.markup")
+    };
+    let title = HighlightStyle {
+        font_weight: Some(gpui::FontWeight::BOLD),
+        ..base_style("title.markup")
+    };
+    let code = base_style("text.literal.markup");
+    let code = HighlightStyle {
+        background_color: code
+            .background_color
+            .or_else(|| code.color.map(|color| color.opacity(0.12))),
+        ..code
+    };
+
+    let mut theme = (*theme).clone();
+    theme.styles.syntax = SyntaxTheme::merge(
+        theme.styles.syntax.clone(),
+        vec![
+            ("emphasis.markup".to_string(), italic),
+            ("emphasis.strong.markup".to_string(), strong),
+            ("title.markup".to_string(), title),
+            ("text.literal.markup".to_string(), code),
+        ],
+    );
+    Arc::new(theme)
 }
 
 fn configured_icon_theme(cx: &mut App) -> Arc<theme::IconTheme> {
@@ -460,4 +506,75 @@ pub fn increase_buffer_font_size(cx: &mut App) {
 /// This will be effective until the app is restarted.
 pub fn decrease_buffer_font_size(cx: &mut App) {
     adjust_buffer_font_size(cx, |size| size - px(1.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{FontStyle, FontWeight, Hsla};
+
+    #[test]
+    fn markdown_styles_keep_theme_colors_and_add_shape() {
+        let emphasis_color = Hsla::red();
+        let title_color = Hsla::blue();
+        let literal_color = Hsla::green();
+        let mut theme = refine_theme(&ThemeContent {
+            name: "Test".into(),
+            appearance: AppearanceContent::Dark,
+            style: Default::default(),
+        });
+        theme.styles.syntax = Arc::new(SyntaxTheme::new([
+            (
+                "emphasis".to_string(),
+                HighlightStyle {
+                    color: Some(emphasis_color),
+                    ..Default::default()
+                },
+            ),
+            (
+                "title".to_string(),
+                HighlightStyle {
+                    color: Some(title_color),
+                    font_weight: Some(FontWeight::NORMAL),
+                    ..Default::default()
+                },
+            ),
+            (
+                "text.literal".to_string(),
+                HighlightStyle {
+                    color: Some(literal_color),
+                    ..Default::default()
+                },
+            ),
+        ]));
+
+        let theme = with_markdown_styles(Arc::new(theme));
+        let style = |capture: &str| {
+            let syntax = &theme.styles.syntax;
+            syntax
+                .highlight_id(capture)
+                .and_then(|highlight_id| syntax.get(highlight_id as usize))
+                .copied()
+                .unwrap_or_default()
+        };
+
+        let italic = style("emphasis.markup");
+        assert_eq!(italic.color, Some(emphasis_color));
+        assert_eq!(italic.font_style, Some(FontStyle::Italic));
+
+        let strong = style("emphasis.strong.markup");
+        assert_eq!(strong.color, Some(emphasis_color));
+        assert_eq!(strong.font_weight, Some(FontWeight::BOLD));
+        assert_eq!(strong.font_style, None);
+
+        let title = style("title.markup");
+        assert_eq!(title.color, Some(title_color));
+        assert_eq!(title.font_weight, Some(FontWeight::BOLD));
+
+        let code = style("text.literal.markup");
+        assert_eq!(code.color, Some(literal_color));
+        assert_eq!(code.background_color, Some(literal_color.opacity(0.12)));
+
+        assert_eq!(style("emphasis").font_style, None);
+    }
 }

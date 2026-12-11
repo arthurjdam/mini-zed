@@ -28,7 +28,13 @@ jobs:
           sudo apt-get install -y libfontconfig-dev libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev pkg-config
       - uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: ./script/clippy -p tex
+        run: ./script/clippy -p tex -p editor -p workspace -p settings -p theme_settings
+      - name: Tests for Tex's changes to shared crates
+        run: |
+          cargo test -p editor --lib -- wrap_map markdown
+          cargo test -p workspace --lib -- window_title persistence
+          cargo test -p settings --lib -- default_settings_with_overrides
+          cargo test -p theme_settings --lib
       - name: Forbidden dependencies
         run: ./script/tex-check-deps
 
@@ -41,7 +47,9 @@ jobs:
         run: cargo build --release -p tex
       - name: Metrics
         run: ./script/tex-metrics --skip-build
+      - name: Bundle
+        run: ./script/bundle-tex-mac --skip-build
       - uses: actions/upload-artifact@v4
         with:
-          name: tex-macos-arm64
-          path: target/release/tex
+          name: Tex-macos-arm64
+          path: target/release/Tex.zip

@@ -34,14 +34,15 @@ Tex is a small, fast macOS text editor built from a hard fork of Zed: one file p
 - Replace Zed's 47 GitHub workflows with a minimal CI (Linux clippy + dependency report for `tex`; macOS arm64 release build + metrics, uploading the bare binary until Phase 1's bundle script produces a `.app`), so PRs don't trigger Zed's pipelines.
 
 ### Phase 1 — A working app on the existing crates
-- `DocumentWindow` view: `Editor` + buffer search bar + status bar (vim mode, line:column, language) + modal layer (command palette, go to line, theme selector).
-- `Document` model: load and save through `fs`, keeping encoding and line endings; external-change detection and reload; untitled documents; Close with "save changes?" prompt.
+Built on Zed's own `Workspace`/`Project`, one workspace per window holding one item, so the existing vim, search, palette and session code work unchanged. Phase 2 shrinks these crates.
+- Window: native title bar, `Editor` + buffer search bar + status bar (vim mode, line:column, language) + modals (command palette, go to line, theme and language selectors). No tab bar, toolbar or docks.
+- Documents: load and save through Zed's buffers (encoding, line endings, external-change reload, "save changes?" on close); untitled documents; ⌘S saves; unsaved edits survive quitting (Zed's hot exit, with session restore extended to single-file windows).
 - Language detection from the file extension, using a trimmed grammar set.
-- Markdown inline styling: Tex-level syntax overrides for `emphasis.markup` (italic), `emphasis.strong.markup` and `title.markup` (bold), `text.literal.markup` (code background); hanging indent for wrapped list items.
+- Markdown inline styling: Tex-level syntax overrides for `emphasis.markup` (italic), `emphasis.strong.markup` and `title.markup` (bold), `text.literal.markup` (code background); `soft_wrap_indent: "hanging"` for wrapped list items. Soft wrap to the window is the default, as in TextEdit.
 - Keymap additions (see below).
-- App menus (Tex, File incl. Open Recent, Edit, View, Window), dock menu, Finder/`open` events, reuse the running instance, cascading new windows, focus an existing window when its file is opened again.
-- Settings and keymap loaded from `~/.config/tex`, with live reload; theme loading; vim mode toggle.
-- `script/bundle-tex-mac`: `.app` with `Info.plist` (document types), icon, ad-hoc `codesign`.
+- App menus (Tex, File incl. Open Recent, Edit, Selection, View, Go, Window with the document list), dock menu, Finder/`open` events (macOS keeps one running instance), new windows cascade from the active one, focus an existing window when its file is opened again.
+- Settings and keymap loaded from `~/.config/tex`, with live reload; theme loading; vim mode toggle. Tex's defaults (no tab bar or breadcrumbs, soft wrap, AI/telemetry/auto-update/prettier off) live in `assets/settings/tex.json`, merged over Zed's `default.json` so the library crates' tests keep Zed's defaults.
+- `script/bundle-tex-mac`: ad-hoc signed `.app` with `Info.plist` (document types) and the `tex` CLI at `Contents/SharedSupport/bin/tex`; CI uploads it zipped. No custom icon yet (Zed's icon is Zed's brand), so the system default shows.
 
 ### Phase 2 — Dependency surgery (biggest payoff first; tests must stay green after each step)
 1. tree-sitter without `wasm` (drops wasmtime); trim `grammars` to the kept languages.
@@ -56,7 +57,7 @@ Tex is a small, fast macOS text editor built from a hard fork of Zed: one file p
 ### Phase 3 — TextEdit behaviour
 - State in `~/Library/Application Support/Tex/`: window list, frames, cursor/scroll, and the contents of unsaved and untitled documents (plain files + a JSON index, no SQLite).
 - Restore on launch; write state with a debounce while editing and on quit.
-- Open Recent persisted.
+- ⌘P Open Recent picker (Phase 1 has the File > Open Recent menu, persisted in `recent_documents.json`).
 - `tex` CLI wrapper installed from the app menu (symlink into `/usr/local/bin` or `~/.local/bin`).
 
 ### Phase 4 — Performance
@@ -69,13 +70,14 @@ Tex is a small, fast macOS text editor built from a hard fork of Zed: one file p
 | Shortcut | macOS / TextEdit meaning | In Zed today | Tex |
 |---|---|---|---|
 | ⌘N | New window | New tab | New untitled window |
+| ⌘O | Open | Open files or folders | Open files, each in its own window |
+| ⌘W | Close window | Close tab | Close the window (asks to save) |
 | ⌘\` / ⇧⌘\` | Cycle windows | Unbound | Cycle through Tex windows |
 | ⇧⌘T | — (Safari: reopen closed) | Reopen closed tab | Reopen last closed window |
-| ⌘P | Print | File finder | Open Recent picker (no printing) |
+| ⌘P | Print | File finder | Open Recent picker, Phase 3 (no printing) |
 | ⌘B / ⌘I | Bold / italic | Left dock / signature help | In Markdown: wrap selection in `**`/`_` |
 | ⌘J | Jump to selection | Bottom dock | Scroll cursor to centre |
 | ⌘R, ⌘T | — | Right dock, symbols | Unbound (freed) |
 | ⌥⌘F | Find and replace | Keymap editor only | Open find with replace |
-| ⌃O | Open line (Cocoa) | Unbound | Insert newline after cursor |
 | ⌃⌘F | Full screen | Bound | Kept |
 | ⌘, | Settings | Settings UI | Open `settings.json` |

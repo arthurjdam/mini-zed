@@ -1,0 +1,39 @@
+// Tex's Linux key bindings. These load after Zed's defaults and before the vim
+// keymap and the user's keymap.json, which both take precedence.
+[
+  {
+    "bindings": {
+      "ctrl-o": "tex::Open",
+      "ctrl-shift-t": "tex::ReopenClosedWindow",
+      "ctrl-,": "tex::OpenSettings",
+    }
+  },
+  {
+    // Not global: a binding without a context beats every contextual one, and
+    // ctrl-n must still move down in menus and pickers.
+    "context": "Workspace",
+    "bindings": {
+      "ctrl-n": "tex::NewDocument",
+      "ctrl-o": "tex::Open",
+    }
+  },
+  {
+    "context": "Pane",
+    "bindings": {
+      "ctrl-w": "workspace::CloseWindow",
+    }
+  },
+  {
+    "context": "Editor && mode == full",
+    "bindings": {
+      "ctrl-h": "buffer_search::DeployReplace"
+    }
+  },
+  {
+    "context": "Editor && mode == full && (extension == md || extension == markdown)",
+    "bindings": {
+      "ctrl-b": "markdown::ToggleBold",
+      "ctrl-i": "markdown::ToggleItalic"
+    }
+  }
+]

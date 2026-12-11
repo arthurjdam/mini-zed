@@ -2090,6 +2090,15 @@ impl WorkspaceDb {
         }
     }
 
+    async fn all_paths_exist(paths: &[PathBuf], fs: &dyn Fs) -> bool {
+        for path in paths {
+            if fs.metadata(path).await.ok().flatten().is_none() {
+                return false;
+            }
+        }
+        true
+    }
+
     async fn all_paths_exist_with_a_directory(paths: &[PathBuf], fs: &dyn Fs) -> bool {
         let mut any_dir = false;
         for path in paths {
@@ -2308,7 +2317,8 @@ impl WorkspaceDb {
                 continue;
             }
 
-            if paths.is_empty() || Self::all_paths_exist_with_a_directory(paths.paths(), fs).await {
+            // Tex windows hold a single file, so restore them even without a directory.
+            if paths.is_empty() || Self::all_paths_exist(paths.paths(), fs).await {
                 workspaces.push(SessionWorkspace {
                     workspace_id,
                     location: SerializedWorkspaceLocation::Local,

@@ -549,6 +549,10 @@ pub enum SoftWrapIndent {
     ExtraOne,
     /// Continuation lines get 2 extra indent levels beyond the original.
     ExtraTwo,
+    /// Continuation lines of a list item align with the text after its marker
+    /// (`- `, `* `, `+ `, `1. `, `1) `, including a task box); other lines match
+    /// the original line's indentation.
+    Hanging,
 }
 
 /// The settings for a particular language.

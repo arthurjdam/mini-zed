@@ -281,10 +281,6 @@ impl WrapMap {
         true
     }
 
-    fn indent_adjustment(&self, tab_size: NonZeroU32) -> IndentAdjustment {
-        indent_adjustment_for(self.soft_wrap_indent, tab_size)
-    }
-
     #[ztracing::instrument(skip_all)]
     fn rewrap(&mut self, cx: &mut Context<Self>) {
         self.background_task.take();
@@ -309,24 +305,24 @@ impl WrapMap {
 
             if total_rows < WRAP_YIELD_ROW_INTERVAL {
                 let edits = gpui::block_on(new_snapshot.update(
-                    tab_snapshot.clone(),
+                    tab_snapshot,
                     &tab_edits,
                     wrap_width,
-                    self.indent_adjustment(tab_snapshot.tab_size),
+                    self.soft_wrap_indent,
                     &mut line_wrapper,
                     &mut fragment_builder,
                 ));
                 self.snapshot = new_snapshot;
                 self.edits_since_sync = self.edits_since_sync.compose(&edits);
             } else {
-                let indent_adjustment = self.indent_adjustment(tab_snapshot.tab_size);
+                let soft_wrap_indent = self.soft_wrap_indent;
                 let task = cx.background_spawn(async move {
                     let edits = new_snapshot
                         .update(
                             tab_snapshot,
                             &tab_edits,
                             wrap_width,
-                            indent_adjustment,
+                            soft_wrap_indent,
                             &mut line_wrapper,
                             &mut fragment_builder,
                         )
@@ -416,12 +412,11 @@ impl WrapMap {
             if update_passes + total_new_rows < WRAP_YIELD_ROW_INTERVAL {
                 let mut wrap_edits = Patch::default();
                 for (tab_snapshot, tab_edits) in pending_edits {
-                    let indent_adjustment = self.indent_adjustment(tab_snapshot.tab_size);
                     let edits = gpui::block_on(snapshot.update(
                         tab_snapshot,
                         &tab_edits,
                         wrap_width,
-                        indent_adjustment,
+                        self.soft_wrap_indent,
                         &mut line_wrapper,
                         &mut fragment_builder,
                     ));
@@ -434,14 +429,12 @@ impl WrapMap {
                 let update_task = cx.background_spawn(async move {
                     let mut edits = Patch::default();
                     for (tab_snapshot, tab_edits) in pending_edits {
-                        let indent_adjustment =
-                            indent_adjustment_for(soft_wrap_indent, tab_snapshot.tab_size);
                         let wrap_edits = snapshot
                             .update(
                                 tab_snapshot,
                                 &tab_edits,
                                 wrap_width,
-                                indent_adjustment,
+                                soft_wrap_indent,
                                 &mut line_wrapper,
                                 &mut fragment_builder,
                             )
@@ -589,7 +582,7 @@ impl WrapSnapshot {
         new_tab_snapshot: TabSnapshot,
         tab_edits: &[TabEdit],
         wrap_width: Pixels,
-        indent_adjustment: IndentAdjustment,
+        soft_wrap_indent: SoftWrapIndent,
         line_wrapper: &mut LineWrapper,
         fragment_builder: &mut LineFragmentBuilder,
     ) -> WrapPatch {
@@ -695,6 +688,8 @@ impl WrapSnapshot {
                     }
 
                     let mut prev_boundary_ix = 0;
+                    let indent_adjustment =
+                        line_indent_adjustment(soft_wrap_indent, new_tab_snapshot.tab_size, &line);
                     for boundary in
                         line_wrapper.wrap_line(&line_fragments, wrap_width, indent_adjustment)
                     {
@@ -1326,13 +1321,57 @@ impl Iterator for WrapRows<'_> {
     }
 }
 
-fn indent_adjustment_for(indent: SoftWrapIndent, tab_size: NonZeroU32) -> IndentAdjustment {
+fn line_indent_adjustment(
+    indent: SoftWrapIndent,
+    tab_size: NonZeroU32,
+    line: &str,
+) -> IndentAdjustment {
     match indent {
         SoftWrapIndent::None => IndentAdjustment::NoIndent,
         SoftWrapIndent::Same => IndentAdjustment::SameIndent,
         SoftWrapIndent::ExtraOne => IndentAdjustment::ExtraColumns(tab_size.get()),
         SoftWrapIndent::ExtraTwo => IndentAdjustment::ExtraColumns(tab_size.get() * 2),
+        SoftWrapIndent::Hanging => list_marker_width(line)
+            .map_or(IndentAdjustment::SameIndent, IndentAdjustment::ExtraColumns),
     }
+}
+
+/// Returns the width in columns of a list marker at the start of `line` (after its
+/// indentation), including the spaces that follow it and an optional task box. This is
+/// simpler than CommonMark: every space after the marker counts as indentation.
+fn list_marker_width(line: &str) -> Option<u32> {
+    let content = line.trim_start_matches(' ');
+    let digit_count = content.chars().take_while(char::is_ascii_digit).count();
+    let marker_length = if digit_count > 0 {
+        match content[digit_count..].chars().next() {
+            Some('.' | ')') if digit_count <= 9 => digit_count + 1,
+            _ => return None,
+        }
+    } else {
+        match content.chars().next() {
+            Some('-' | '*' | '+') => 1,
+            _ => return None,
+        }
+    };
+
+    let after_marker = &content[marker_length..];
+    let spaces = after_marker
+        .chars()
+        .take_while(|character| *character == ' ')
+        .count();
+    if spaces == 0 {
+        return None;
+    }
+    let mut width = marker_length + spaces;
+
+    let after_spaces = &after_marker[spaces..];
+    let task_box_length = ["[ ] ", "[x] ", "[X] "]
+        .iter()
+        .find(|task_box| after_spaces.starts_with(*task_box))
+        .map_or(0, |task_box| task_box.len());
+    width += task_box_length;
+
+    u32::try_from(width).ok()
 }
 
 impl Transform {
@@ -1605,6 +1644,40 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn test_soft_wrap_indent_hanging(cx: &mut gpui::TestAppContext) {
+        init_test(cx);
+
+        let text = "- first item has several words\n  1. nested item has several words\nplain line has several more words";
+        let (wrap_map, _, _) =
+            init_wrap_test(text, 4.try_into().unwrap(), Some(px(14.0) * 15.0), cx);
+        wrap_map.update(cx, |map, cx| {
+            map.set_soft_wrap_indent(language::language_settings::SoftWrapIndent::Hanging, cx)
+        });
+        let wrap_snapshot = wrap_map.update(cx, |map, _cx| map.snapshot.clone());
+        assert_eq!(
+            wrap_snapshot.text(),
+            "- first item has several \n  words\n  1. nested item has \n     several words\nplain line has several \nmore words"
+        );
+    }
+
+    #[test]
+    fn test_list_marker_width() {
+        assert_eq!(list_marker_width("- item"), Some(2));
+        assert_eq!(list_marker_width("  * item"), Some(2));
+        assert_eq!(list_marker_width("+   item"), Some(4));
+        assert_eq!(list_marker_width("12. item"), Some(4));
+        assert_eq!(list_marker_width("3) item"), Some(3));
+        assert_eq!(list_marker_width("- [ ] task"), Some(6));
+        assert_eq!(list_marker_width("- [x] done"), Some(6));
+        assert_eq!(list_marker_width("*emphasis*"), None);
+        assert_eq!(list_marker_width("-1"), None);
+        assert_eq!(list_marker_width("1234567890. too long"), None);
+        assert_eq!(list_marker_width("plain text"), None);
+        assert_eq!(list_marker_width(""), None);
+        assert_eq!(list_marker_width("-"), None);
+    }
+
+    #[gpui::test]
     async fn test_soft_wrap_indent_updates_on_tab_size_change(cx: &mut gpui::TestAppContext) {
         init_test(cx);
 
@@ -1847,11 +1920,11 @@ mod tests {
         log::info!("TabMap text: {:?}", tabs_snapshot.text());
 
         let mut line_wrapper = text_system.line_wrapper(font.clone(), font_size);
-        let mut indent_adjustment = IndentAdjustment::default();
+        let mut soft_wrap_indent = SoftWrapIndent::default();
         let expected_text = wrap_text(
             &tabs_snapshot,
             wrap_width,
-            indent_adjustment,
+            soft_wrap_indent,
             &mut line_wrapper,
         );
 
@@ -1890,13 +1963,13 @@ mod tests {
                     } else {
                         Some(px(rng.random_range(0.0..=1000.0)))
                     };
-                    let soft_wrap_indent = match rng.random_range(0..=3) {
+                    soft_wrap_indent = match rng.random_range(0..=4) {
                         0 => SoftWrapIndent::None,
                         1 => SoftWrapIndent::Same,
                         2 => SoftWrapIndent::ExtraOne,
-                        _ => SoftWrapIndent::ExtraTwo,
+                        3 => SoftWrapIndent::ExtraTwo,
+                        _ => SoftWrapIndent::Hanging,
                     };
-                    indent_adjustment = indent_adjustment_for(soft_wrap_indent, tab_size);
                     log::info!(
                         "Setting wrap width to {:?}, indent to {:?}",
                         wrap_width,
@@ -1953,7 +2026,7 @@ mod tests {
             let expected_text = wrap_text(
                 &tabs_snapshot,
                 wrap_width,
-                indent_adjustment,
+                soft_wrap_indent,
                 &mut line_wrapper,
             );
             let (mut snapshot, wrap_edits) =
@@ -2072,7 +2145,7 @@ mod tests {
     fn wrap_text(
         tab_snapshot: &TabSnapshot,
         wrap_width: Option<Pixels>,
-        indent_adjustment: IndentAdjustment,
+        soft_wrap_indent: SoftWrapIndent,
         line_wrapper: &mut LineWrapper,
     ) -> String {
         if let Some(wrap_width) = wrap_width {
@@ -2083,6 +2156,8 @@ mod tests {
                 }
 
                 let mut prev_ix = 0;
+                let indent_adjustment =
+                    line_indent_adjustment(soft_wrap_indent, tab_snapshot.tab_size, line);
                 for boundary in line_wrapper.wrap_line(
                     &[LineFragment::text(line)],
                     wrap_width,

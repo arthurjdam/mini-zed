@@ -51373,6 +51373,46 @@ async fn test_columnar_selection_with_soft_wrap(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn test_toggle_markdown_emphasis(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+
+    let mut cx = EditorTestContext::new(cx).await;
+
+    cx.set_state("«helloˇ» world");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
+    cx.assert_editor_state("«helloˇ» world");
+
+    cx.update_buffer(|buffer, cx| buffer.set_language(Some(markdown_lang()), cx));
+
+    cx.set_state("«helloˇ» world");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
+    cx.assert_editor_state("**«helloˇ»** world");
+
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
+    cx.assert_editor_state("«helloˇ» world");
+
+    cx.set_state("«_hello_ˇ» world");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_italic(&ToggleItalic, window, cx));
+    cx.assert_editor_state("«helloˇ» world");
+
+    cx.set_state("hello ˇworld");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_italic(&ToggleItalic, window, cx));
+    cx.assert_editor_state("hello _ˇ_world");
+
+    cx.set_state("«oneˇ» and «twoˇ»");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
+    cx.assert_editor_state("**«oneˇ»** and **«twoˇ»**");
+
+    cx.set_state("snake_«caseˇ»_name");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_italic(&ToggleItalic, window, cx));
+    cx.assert_editor_state("snake__«caseˇ»__name");
+
+    cx.set_state("a _«wordˇ»_ here");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_italic(&ToggleItalic, window, cx));
+    cx.assert_editor_state("a «wordˇ» here");
+}
+
+#[gpui::test]
 async fn test_toggle_markdown_block_quote(cx: &mut TestAppContext) {
     init_test(cx, |_| {});
 
