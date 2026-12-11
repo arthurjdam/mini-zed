@@ -45,7 +45,7 @@ Built on Zed's own `Workspace`/`Project`, one workspace per window holding one i
 - `script/bundle-tex-mac`: ad-hoc signed `.app` with `Info.plist` (document types) and the `tex` CLI at `Contents/SharedSupport/bin/tex`; CI uploads it zipped. No custom icon yet (Zed's icon is Zed's brand), so the system default shows.
 
 ### Phase 2 — Dependency surgery (biggest payoff first; tests must stay green after each step)
-1. Done: tree-sitter's `wasm` feature is opt-in (`language/wasm`), so wasmtime is gone; `grammars/load-grammars` builds only Tex's grammars, the rest sit behind `extra-grammars` for the `languages` crate.
+1. Done: tree-sitter is built without `wasm` (WASM grammars fail to load with an error), so wasmtime is gone, tests included; `grammars/load-grammars` builds only Tex's grammars, the rest sit behind `extra-grammars` for the `languages` crate.
 2. `editor`: remove LSP features (completions, hover, code actions, inlays, semantic tokens, signature help, document links/colors/symbols, code lens, runnables), git/diff, debugger hover, edit prediction, breadcrumbs, client/rpc/telemetry, `db` persistence, split diff view.
 3. `workspace`: shrink in place to a single-item window that keeps the API used by vim/search/picker/command palette (`register_action`, `active_item_as`, `toggle_modal`, …). Remove project, panes, docks, notifications→minimal, remote, session db.
 4. `language`: remove lsp, task, http_client, toolchains. `fs`: remove git, trash and the tar/archive code.

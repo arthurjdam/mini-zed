@@ -103,8 +103,6 @@ pub use toolchain::{
     ToolchainMetadata, ToolchainScope,
 };
 use tree_sitter::{self, QueryCursor};
-#[cfg(feature = "wasm")]
-use tree_sitter::{WasmStore, wasmtime};
 use util::paths::PathStyle;
 use util::rel_path::RelPath;
 
@@ -144,7 +142,7 @@ pub fn with_parser<F, R>(func: F) -> R
 where
     F: FnOnce(&mut Parser) -> R,
 {
-    let mut parser = PARSERS.lock().pop().unwrap_or_else(new_parser);
+    let mut parser = PARSERS.lock().pop().unwrap_or_else(Parser::new);
     // Tree-sitter auto-resets the parser at the end of a successful parse,
     // but the cancellation paths (progress callback returning `Break`,
     // cancelled balancing) leave outstanding state on the parser. The next
@@ -164,25 +162,6 @@ where
     let mut cursor = QueryCursorHandle::new();
     func(cursor.deref_mut())
 }
-
-#[cfg(feature = "wasm")]
-fn new_parser() -> Parser {
-    let mut parser = Parser::new();
-    parser
-        .set_wasm_store(WasmStore::new(&WASM_ENGINE).unwrap())
-        .unwrap();
-    parser
-}
-
-#[cfg(not(feature = "wasm"))]
-fn new_parser() -> Parser {
-    Parser::new()
-}
-
-#[cfg(feature = "wasm")]
-static WASM_ENGINE: LazyLock<wasmtime::Engine> = LazyLock::new(|| {
-    wasmtime::Engine::new(&wasmtime::Config::new()).expect("Failed to create Wasmtime engine")
-});
 
 /// A shared grammar for plain text, exposed for reuse by downstream crates.
 pub static PLAIN_TEXT: LazyLock<Arc<Language>> = LazyLock::new(|| {

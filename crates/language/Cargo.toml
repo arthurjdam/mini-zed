@@ -13,10 +13,7 @@ path = "src/language.rs"
 doctest = false
 
 [features]
-# Loads tree-sitter grammars compiled to WASM (extensions); pulls in wasmtime.
-wasm = ["tree-sitter/wasm"]
 test-support = [
-    "wasm",
     "rand",
     "collections/test-support",
     "grammars",

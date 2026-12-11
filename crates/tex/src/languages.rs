@@ -3,6 +3,7 @@ use std::sync::Arc;
 use futures::FutureExt as _;
 use language::{LanguageRegistry, LoadedLanguage};
 
+// A grammar missing from `grammars`' `load-grammars` feature leaves its language unhighlighted without an error.
 const LANGUAGES: &[&str] = &[
     "javascript",
     "jsdoc",

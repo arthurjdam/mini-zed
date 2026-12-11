@@ -38,7 +38,7 @@ tree-sitter-typescript = { workspace = true, optional = true }
 tree-sitter-yaml = { workspace = true, optional = true }
 
 [features]
-# The grammars Tex highlights.
+# The grammars Tex highlights; keep in sync with `LANGUAGES` in crates/tex/src/languages.rs.
 load-grammars = [
     "tree-sitter",
     "tree-sitter-jsdoc",
@@ -63,4 +63,4 @@ extra-grammars = [
     "tree-sitter-gowork",
     "tree-sitter-python",
 ]
-test-support = ["load-grammars", "tree-sitter/wasm"]
+test-support = ["load-grammars"]
