@@ -106,26 +106,28 @@ use futures::{
 };
 use git::blame::GlobalBlameRenderer;
 use gpui::{
-    Action, AnyElement, App, AppContext, AsyncWindowContext, Background, Bounds,
-    ClipboardEntry, ClipboardItem, Context, DispatchPhase, Entity, EntityId, EntityInputHandler,
-    EventEmitter, FocusHandle, FocusOutEvent, Focusable, FontId, FontStyle, Global,
-    HighlightStyle, Hsla, IsZero, KeyContext, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, PaintQuad, ParentElement, Pixels, PressureStage, Render, ScrollHandle,
-    SharedString, SharedUri, Size, Styled, Subscription, Task, TextRun, TextStyle,
-    TextStyleRefinement, UTF16Selection, UnderlineStyle, WeakEntity,
-    WeakFocusHandle, Window, div, point, prelude::*, px, relative, size,
+    Action, AnyElement, App, AppContext, AsyncWindowContext, Background, Bounds, ClipboardEntry,
+    ClipboardItem, Context, DispatchPhase, Entity, EntityId, EntityInputHandler, EventEmitter,
+    FocusHandle, FocusOutEvent, Focusable, FontId, FontStyle, Global, HighlightStyle, Hsla, IsZero,
+    KeyContext, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad, ParentElement,
+    Pixels, PressureStage, Render, ScrollHandle, SharedString, SharedUri, Size, Styled,
+    Subscription, Task, TextRun, TextStyle, TextStyleRefinement, UTF16Selection, UnderlineStyle,
+    WeakEntity, WeakFocusHandle, Window, div, point, prelude::*, px, relative, size,
 };
 use hover_links::{HoverLink, HoveredLinkState, find_file};
 use indent_guides::ActiveIndentGuidesState;
 use itertools::{Either, Itertools};
 use language::{
     AutoindentMode, BlockCommentConfig, BracketMatch, BracketPair, Buffer, BufferRow,
-    BufferSnapshot, Capability, CodeLabel, CursorShape, DiffOptions, HighlightedText, IndentKind, IndentSize, Language,
-    LanguageAwareStyling, LanguageName, LanguageScope, LocalFile, OffsetRangeExt,
-    OutlineItem, Point, Selection, SelectionGoal, TextObject, TransactionId, TreeSitterOptions,
+    BufferSnapshot, Capability, CodeLabel, CursorShape, DiffOptions, HighlightedText, IndentKind,
+    IndentSize, Language, LanguageAwareStyling, LanguageName, LanguageScope, LocalFile,
+    OffsetRangeExt, OutlineItem, Point, Selection, SelectionGoal, TextObject, TransactionId,
+    TreeSitterOptions,
     language_settings::{
-        self, AllLanguageSettings, LanguageSettings, RewrapBehavior, SoftWrapIndent, all_language_settings,
-    }, text_diff_with_options,
+        self, AllLanguageSettings, LanguageSettings, RewrapBehavior, SoftWrapIndent,
+        all_language_settings,
+    },
+    text_diff_with_options,
 };
 use language_detection::detect_language;
 use markdown::Markdown;
@@ -138,14 +140,10 @@ use multi_buffer::{
 use parking_lot::Mutex;
 use persistence::EditorDb;
 use project::{
-    Project, ProjectItem, ProjectPath,
-    ProjectTransaction,
+    Project, ProjectItem, ProjectPath, ProjectTransaction,
     bookmark_store::BookmarkStore,
     git_store::GitStoreEvent,
-    lsp_store::{
-        FormatTrigger,
-        LspFormatTarget,
-    },
+    lsp_store::{FormatTrigger, LspFormatTarget},
     project_settings::{DiagnosticSeverity, ProjectSettings},
 };
 use rand::seq::SliceRandom;
@@ -189,9 +187,9 @@ use ui::{
 use ui_input::ErasedEditor;
 use util::{RangeExt, ResultExt, TryFutureExt, maybe, post_inc};
 use workspace::{
-    CollaboratorId, Item as WorkspaceItem, ItemId, ItemNavHistory, OpenInTerminal,
-    OpenTerminal, Pane, RestoreOnStartupBehavior, SERIALIZATION_THROTTLE_TIME, SplitDirection,
-    TabBarSettings, Toast, ViewId, Workspace, WorkspaceId, WorkspaceSettings,
+    CollaboratorId, Item as WorkspaceItem, ItemId, ItemNavHistory, OpenInTerminal, OpenTerminal,
+    Pane, RestoreOnStartupBehavior, SERIALIZATION_THROTTLE_TIME, SplitDirection, TabBarSettings,
+    Toast, ViewId, Workspace, WorkspaceId, WorkspaceSettings,
     item::{ItemBufferKind, ItemHandle, PreviewTabsSettings, SaveOptions},
     notifications::{DetachAndPromptErr, NotificationId, NotifyTaskExt},
     searchable::{SearchEvent, SelectSearchOptions},
@@ -248,7 +246,6 @@ impl ReportEditorEvent {
     }
 }
 
-
 pub enum ConflictsOuter {}
 pub enum ConflictsOurs {}
 pub enum ConflictsTheirs {}
@@ -281,7 +278,6 @@ pub fn init(cx: &mut App) {
             workspace.register_action(Editor::new_file_split);
             workspace.register_action(Editor::new_file_vertical);
             workspace.register_action(Editor::new_file_horizontal);
-            workspace.register_action(Editor::cancel_language_server_work);
             workspace.register_action(Editor::toggle_focus);
             workspace.register_action(Editor::view_bookmarks);
             if let Some(window) = window {
@@ -1154,11 +1150,10 @@ struct HoveredCursor {
 ///
 /// The default behaviour does "what you mostly want":
 /// - it pushes to the nav history if the cursor moved by >10 lines
-/// - it re-triggers completion requests
 /// - it scrolls to fit
 ///
 /// You might want to modify these behaviours. For example when doing a "jump"
-/// like go to definition, we always want to add to nav history; but when scrolling
+/// like go to line, we always want to add to nav history; but when scrolling
 /// in vim mode we never do.
 ///
 /// Similarly, you might want to disable scrolling if you don't want the viewport to
@@ -1166,7 +1161,6 @@ struct HoveredCursor {
 #[derive(Clone)]
 pub struct SelectionEffects {
     nav_history: Option<bool>,
-    completions: bool,
     scroll: Option<Autoscroll>,
     from_search: bool,
     unfold: bool,
@@ -1176,7 +1170,6 @@ impl Default for SelectionEffects {
     fn default() -> Self {
         Self {
             nav_history: None,
-            completions: true,
             scroll: Some(Autoscroll::fit()),
             from_search: false,
             unfold: false,
@@ -1204,13 +1197,6 @@ impl SelectionEffects {
         Self {
             scroll: None,
             ..Default::default()
-        }
-    }
-
-    pub fn completions(self, completions: bool) -> Self {
-        Self {
-            completions,
-            ..self
         }
     }
 
@@ -1881,11 +1867,6 @@ impl Editor {
             (EditorMode::Full { .. }, Some(project)) => Some(project.read(cx).bookmark_store()),
             _ => None,
         };
-
-        let mut code_action_providers = Vec::new();
-        if let Some(project) = project.clone() {
-            code_action_providers.push(Rc::new(project) as Rc<_>);
-        }
 
         let mut editor = Self {
             focus_handle,
@@ -6205,24 +6186,6 @@ impl Editor {
         })
     }
 
-    fn cancel_language_server_work(
-        workspace: &mut Workspace,
-        _: &actions::CancelLanguageServerWork,
-        _: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        let project = workspace.project();
-        let buffers = workspace
-            .active_item(cx)
-            .and_then(|item| item.act_as::<Editor>(cx))
-            .map_or(HashSet::default(), |editor| {
-                editor.read(cx).buffer.read(cx).all_buffers()
-            });
-        project.update(cx, |project, cx| {
-            project.cancel_language_server_work_for_buffers(buffers, cx);
-        });
-    }
-
     fn show_character_palette(
         &mut self,
         _: &ShowCharacterPalette,
@@ -8255,12 +8218,7 @@ impl Editor {
         cx.emit(EditorEvent::FocusedIn)
     }
 
-    fn handle_focus_out(
-        &mut self,
-        event: FocusOutEvent,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) {
+    fn handle_focus_out(&mut self, event: FocusOutEvent, _: &mut Window, _: &mut Context<Self>) {
         if event.blurred != self.focus_handle {
             self.last_focused_descendant = Some(event.blurred);
         }
@@ -8926,135 +8884,6 @@ impl EditorSnapshot {
         self.display_snapshot
             .buffer_snapshot()
             .language_at(position)
-    }
-
-    pub fn display_row_for_inline_code_action(&self, buffer_point: Point) -> Option<DisplayRow> {
-        if self.is_line_folded(MultiBufferRow(buffer_point.row)) {
-            return None;
-        }
-
-        let line_indent = self
-            .display_snapshot
-            .buffer_snapshot()
-            .line_indent_for_row(MultiBufferRow(buffer_point.row));
-        if line_indent.is_line_blank() {
-            return None;
-        }
-
-        const INLINE_SLOT_CHAR_LIMIT: u32 = 4;
-        const MAX_ALTERNATE_DISTANCE: u32 = 8;
-
-        let is_valid_row = |row_candidate: u32| -> bool {
-            if self.is_line_folded(MultiBufferRow(row_candidate)) {
-                return false;
-            }
-            if buffer_point.row == row_candidate {
-                if buffer_point.column < INLINE_SLOT_CHAR_LIMIT {
-                    return false;
-                }
-            } else {
-                let candidate_point = MultiBufferPoint {
-                    row: row_candidate,
-                    column: 0,
-                };
-                let range = if candidate_point < buffer_point {
-                    candidate_point..buffer_point
-                } else {
-                    buffer_point..candidate_point
-                };
-                if self
-                    .display_snapshot
-                    .buffer_snapshot()
-                    .excerpt_containing(range)
-                    .is_none()
-                {
-                    return false;
-                }
-            }
-            let line_indent = self
-                .display_snapshot
-                .buffer_snapshot()
-                .line_indent_for_row(MultiBufferRow(row_candidate));
-            if line_indent.is_line_blank() {
-                true
-            } else {
-                let indent_size = self
-                    .display_snapshot
-                    .buffer_snapshot()
-                    .indent_size_for_line(MultiBufferRow(row_candidate));
-                if indent_size.len >= INLINE_SLOT_CHAR_LIMIT {
-                    true
-                } else if row_candidate == buffer_point.row {
-                    let display_row = self
-                        .display_snapshot
-                        .point_to_display_point(buffer_point, text::Bias::Left)
-                        .row();
-                    let line_start_display_row = self
-                        .display_snapshot
-                        .point_to_display_point(Point::new(buffer_point.row, 0), text::Bias::Left)
-                        .row();
-                    if display_row > line_start_display_row {
-                        self.display_snapshot
-                            .soft_wrap_indent(DisplayRow(display_row.0 - 1))
-                            .is_some_and(|indent| indent >= INLINE_SLOT_CHAR_LIMIT)
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
-            }
-        };
-
-        let new_buffer_row = if is_valid_row(buffer_point.row) {
-            Some(buffer_point.row)
-        } else {
-            let max_row = self.display_snapshot.buffer_snapshot().max_point().row;
-            (1..=MAX_ALTERNATE_DISTANCE).find_map(|offset| {
-                let row_above = buffer_point.row.saturating_sub(offset);
-                let row_below = buffer_point.row + offset;
-                if row_above != buffer_point.row && is_valid_row(row_above) {
-                    Some(row_above)
-                } else if row_below <= max_row && is_valid_row(row_below) {
-                    Some(row_below)
-                } else {
-                    None
-                }
-            })
-        }?;
-
-        let mut new_display_row = self
-            .display_snapshot
-            .point_to_display_point(
-                Point {
-                    row: new_buffer_row,
-                    column: buffer_point.column,
-                },
-                text::Bias::Left,
-            )
-            .row();
-
-        let line_start_display_row = self
-            .display_snapshot
-            .point_to_display_point(
-                Point {
-                    row: new_buffer_row,
-                    column: 0,
-                },
-                text::Bias::Left,
-            )
-            .row();
-
-        if new_display_row > line_start_display_row
-            && self
-                .display_snapshot
-                .soft_wrap_indent(DisplayRow(new_display_row.0 - 1))
-                .is_some_and(|indent| indent < INLINE_SLOT_CHAR_LIMIT)
-        {
-            new_display_row = line_start_display_row;
-        }
-
-        Some(new_display_row)
     }
 
     pub fn is_focused(&self) -> bool {

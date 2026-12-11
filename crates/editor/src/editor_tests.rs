@@ -14,17 +14,15 @@ use buffer_diff::{BufferDiff, DiffHunkSecondaryStatus, DiffHunkStatus, DiffHunkS
 use collections::HashMap;
 use fs::Fs as _;
 use gpui::{
-    BackgroundExecutor, DismissEvent, TaskExt, TestAppContext, UpdateGlobal,
-    VisualTestContext, WindowBounds, WindowOptions, div,
+    BackgroundExecutor, DismissEvent, TaskExt, TestAppContext, UpdateGlobal, VisualTestContext,
+    WindowBounds, WindowOptions, div,
 };
 use indoc::{formatdoc, indoc};
 use language::{
     BracketPair, BracketPairConfig,
-    Capability::{Read, ReadOnly, ReadWrite}, IndentGuideSettings,
-    LanguageConfig, LanguageName, LanguageQueries, PLAIN_TEXT, Point,
-    language_settings::{
-        FormatterList, LanguageSettingsContent,
-    },
+    Capability::{Read, ReadOnly, ReadWrite},
+    IndentGuideSettings, LanguageConfig, LanguageName, LanguageQueries, PLAIN_TEXT, Point,
+    language_settings::{FormatterList, LanguageSettingsContent},
     tree_sitter_python,
 };
 use language_settings::Formatter;
@@ -40,14 +38,11 @@ use project::{
 };
 use serde_json::{self, json};
 use settings::{
-    AllLanguageSettingsContent, EditorSettingsContent, IndentGuideBackgroundColoring, IndentGuideColoring, ScrollBeyondLastLine, SearchSettingsContent,
-    SettingsContent, SettingsStore,
+    AllLanguageSettingsContent, EditorSettingsContent, IndentGuideBackgroundColoring,
+    IndentGuideColoring, ScrollBeyondLastLine, SearchSettingsContent, SettingsContent,
+    SettingsStore,
 };
-use std::{
-    borrow::Cow,
-    cmp::Ordering,
-    sync::Arc,
-};
+use std::{borrow::Cow, cmp::Ordering, sync::Arc};
 use std::{cell::RefCell, rc::Rc, time::Instant};
 use test::build_editor_with_project;
 use unindent::Unindent;
@@ -57,8 +52,8 @@ use util::{
     test::{marked_text_ranges, sample_text},
 };
 use workspace::{
-    CloseAllItems, CloseOtherItems, MultiWorkspace, NavigationEntry, OpenOptions,
-    Pane, SplitDirection, ToolbarItemLocation, ViewId, Workspace,
+    CloseAllItems, CloseOtherItems, MultiWorkspace, NavigationEntry, OpenOptions, Pane,
+    SplitDirection, ToolbarItemLocation, ViewId, Workspace,
     item::{FollowEvent, FollowableItem, Item, ItemHandle, SaveOptions},
     register_project_item,
     security_modal::SecurityModal,
@@ -18737,7 +18732,6 @@ async fn test_snippet_tabstop_navigation_with_placeholders(cx: &mut TestAppConte
             "},
         );
 
-
         editor.next_snippet_tabstop(&NextSnippetTabstop, window, cx);
 
         assert_state(
@@ -18747,7 +18741,6 @@ async fn test_snippet_tabstop_navigation_with_placeholders(cx: &mut TestAppConte
             type  = «»;•
             "},
         );
-
 
         editor.next_snippet_tabstop(&NextSnippetTabstop, window, cx);
 
@@ -18788,7 +18781,6 @@ async fn test_snippet_tabstop_navigation_with_placeholders(cx: &mut TestAppConte
 
         assert_state(editor, cx, "fn «» = value;•");
 
-
         editor.next_snippet_tabstop(&NextSnippetTabstop, window, cx);
 
         assert_state(editor, cx, "fn  = «valueˇ»;•");
@@ -18796,7 +18788,6 @@ async fn test_snippet_tabstop_navigation_with_placeholders(cx: &mut TestAppConte
         editor.previous_snippet_tabstop(&PreviousSnippetTabstop, window, cx);
 
         assert_state(editor, cx, "fn «» = value;•");
-
 
         editor.previous_snippet_tabstop(&PreviousSnippetTabstop, window, cx);
 
@@ -36455,147 +36446,6 @@ fn multiline_add_selection_history_states() -> [(bool, &'static str, &'static st
             "a«bcdˇ»ef\nu«vwxˇ»yz\nd«efgˇ»hi\na«bcˇ»",
         ),
     ]
-}
-
-#[gpui::test]
-async fn test_display_row_for_inline_code_action(cx: &mut gpui::TestAppContext) {
-    init_test(cx, |_| {});
-
-    update_test_language_settings(cx, &|settings| {
-        settings.defaults.soft_wrap = Some(language::language_settings::SoftWrap::Bounded);
-        settings.defaults.soft_wrap_indent =
-            Some(language::language_settings::SoftWrapIndent::None);
-        settings.defaults.preferred_line_length = Some(25);
-    });
-
-    // 20 spaces indent, then "123456789"
-    let text = "                    123456789";
-    let editor = cx.add_window(|window, cx| {
-        build_editor(
-            multi_buffer::MultiBuffer::build_simple(text, cx),
-            window,
-            cx,
-        )
-    });
-
-    let snapshot = editor
-        .update(cx, |editor, window, cx| editor.snapshot(window, cx))
-        .unwrap();
-
-    // The text wraps after 25 columns.
-    // Indent is 20, plus "12345" is 25. So it wraps before "6789".
-    // Buffer point at column 26 (the '7').
-    let buffer_point = Point::new(0, 26);
-
-    let display_row = snapshot.display_row_for_inline_code_action(buffer_point);
-
-    // With SoftWrapIndent::None, the wrapped line has 0 indent (0 < 4),
-    // so it should snap back to the start of the physical line (DisplayRow 0).
-    assert_eq!(display_row, Some(DisplayRow(0)));
-
-    // Change to SoftWrapIndent::Same, which maintains the 20-space indent
-    update_test_language_settings(cx, &|settings| {
-        settings.defaults.soft_wrap = Some(language::language_settings::SoftWrap::Bounded);
-        settings.defaults.soft_wrap_indent =
-            Some(language::language_settings::SoftWrapIndent::Same);
-        settings.defaults.preferred_line_length = Some(25);
-    });
-
-    let snapshot = editor
-        .update(cx, |editor, window, cx| editor.snapshot(window, cx))
-        .unwrap();
-
-    let display_row = snapshot.display_row_for_inline_code_action(buffer_point);
-
-    // With SoftWrapIndent::Same, there is enough space in the gutter,
-    // so it should render on the wrapped display row (DisplayRow 1).
-    assert_eq!(display_row, Some(DisplayRow(1)));
-
-    // 2 spaces of indent at column 0 (< 4), but ExtraTwo wrap adds extra indent (2 + 4 = 6 >= 4) on wrapped line
-    update_test_language_settings(cx, &|settings| {
-        settings.defaults.soft_wrap = Some(language::language_settings::SoftWrap::Bounded);
-        settings.defaults.soft_wrap_indent =
-            Some(language::language_settings::SoftWrapIndent::ExtraTwo);
-        settings.defaults.tab_size = std::num::NonZeroU32::new(2);
-        settings.defaults.preferred_line_length = Some(25);
-    });
-
-    let text_with_2_spaces = "  12345678901234567890123456789\n123456789";
-    let editor = cx.add_window(|window, cx| {
-        build_editor(
-            multi_buffer::MultiBuffer::build_simple(text_with_2_spaces, cx),
-            window,
-            cx,
-        )
-    });
-
-    let snapshot = editor
-        .update(cx, |editor, window, cx| editor.snapshot(window, cx))
-        .unwrap();
-
-    let buffer_point = Point::new(0, 26);
-    let display_row = snapshot.display_row_for_inline_code_action(buffer_point);
-
-    // Physical line 0 has 2 spaces indent (< 4), but wrapped DisplayRow(1) has 6 spaces (>= 4).
-    // The code action helper should stay on physical line 0 and render on DisplayRow(1).
-    assert_eq!(display_row, Some(DisplayRow(1)));
-}
-
-#[gpui::test]
-async fn test_display_row_for_inline_code_action_with_block_above(cx: &mut gpui::TestAppContext) {
-    init_test(cx, |_| {});
-
-    update_test_language_settings(cx, &|settings| {
-        settings.defaults.soft_wrap = Some(language::language_settings::SoftWrap::Bounded);
-        settings.defaults.soft_wrap_indent =
-            Some(language::language_settings::SoftWrapIndent::ExtraOne);
-        settings.defaults.preferred_line_length = Some(25);
-    });
-
-    let text = "1234567890123456789012345678";
-    let editor = cx.add_window(|window, cx| {
-        build_editor(
-            multi_buffer::MultiBuffer::build_simple(text, cx),
-            window,
-            cx,
-        )
-    });
-
-    _ = editor.update(cx, |editor, _window, cx| {
-        let buffer_snapshot = editor.buffer.read(cx).snapshot(cx);
-        editor.insert_blocks(
-            [BlockProperties {
-                style: BlockStyle::Fixed,
-                placement: BlockPlacement::Above(buffer_snapshot.anchor_before(Point::new(0, 0))),
-                height: Some(1),
-                render: Arc::new(|_| div().into_any()),
-                priority: 0,
-            }],
-            None,
-            cx,
-        );
-    });
-
-    let snapshot = editor
-        .update(cx, |editor, window, cx| editor.snapshot(window, cx))
-        .unwrap();
-
-    // DisplayRow 0 is the block, DisplayRow 1 is the first text row.
-    // The text wraps at column 25 with ExtraOne (4 spaces continuation).
-    // Cursor at column 5 is on the first text row (DisplayRow 1), not a
-    // continuation. The line has 0 indent (< 4) and the cursor is not on a
-    // wrapped continuation, so no valid row exists in this single-line buffer.
-    assert_eq!(
-        snapshot.display_row_for_inline_code_action(Point::new(0, 5)),
-        None
-    );
-
-    // Cursor at column 26 is on the soft-wrapped continuation row (DisplayRow 2).
-    // It has 4 spaces of continuation indent (>= 4), so the code action is placed here.
-    assert_eq!(
-        snapshot.display_row_for_inline_code_action(Point::new(0, 26)),
-        Some(DisplayRow(2))
-    );
 }
 
 #[gpui::test]

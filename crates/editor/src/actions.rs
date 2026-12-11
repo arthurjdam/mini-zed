@@ -316,14 +316,6 @@ pub struct InsertSnippet {
 }
 
 actions!(
-    debugger,
-    [
-        /// Evaluates the selected text in the debugger context.
-        EvaluateSelectedText
-    ]
-);
-
-actions!(
     go_to_line,
     [
         /// Toggles the go to line dialog.
@@ -350,8 +342,6 @@ actions!(
 actions!(
     editor,
     [
-        /// Amends the editor text with hint's edit (if sent).
-        AcceptInlayHint,
         /// Applies all diff hunks in the editor.
         ApplyAllDiffHunks,
         /// Applies the diff hunk at the current position.
@@ -362,8 +352,6 @@ actions!(
         BlameHover,
         /// Cancels the current operation.
         Cancel,
-        /// Cancels pending language server work.
-        CancelLanguageServerWork,
         /// Converts indentation from tabs to spaces.
         ConvertIndentationToSpaces,
         /// Converts indentation from spaces to tabs.
@@ -494,8 +482,6 @@ actions!(
         GoToNextBookmark,
         /// Goes to the next change in the file.
         GoToNextChange,
-        /// Goes to the parent module of the current file.
-        GoToParentModule,
         /// Goes to the previous bookmark in the file.
         GoToPreviousBookmark,
         /// Goes to the previous change in the file.
@@ -704,8 +690,6 @@ actions!(
         SortLinesCaseInsensitive,
         /// Sorts selected lines case-sensitively.
         SortLinesCaseSensitive,
-        /// Switches between source and header files.
-        SwitchSourceHeader,
         /// Inserts a tab character or indents.
         Tab,
         /// Removes a tab character or outdents.
@@ -716,16 +700,8 @@ actions!(
         ToggleBookmarkWithLabel,
         /// Edits the bookmark's label at the current line.
         EditBookmark,
-        /// Toggles a breakpoint at the current line.
-        ToggleBreakpoint,
         /// Toggles the case of selected text.
         ToggleCase,
-        /// Disables the breakpoint at the current line.
-        DisableBreakpoint,
-        /// Enables the breakpoint at the current line.
-        EnableBreakpoint,
-        /// Edits the log message for a breakpoint.
-        EditLogBreakpoint,
         /// Toggles inline git blame display.
         ToggleGitBlameInline,
         /// Opens the git commit for the blame at cursor.

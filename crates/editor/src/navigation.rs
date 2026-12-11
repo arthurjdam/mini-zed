@@ -79,7 +79,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-
         if self.mode.is_single_line() {
             cx.propagate();
             return;
@@ -111,7 +110,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-
         if self.mode.is_single_line() {
             cx.propagate();
             return;
@@ -190,7 +188,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-
         if matches!(self.mode, EditorMode::SingleLine) {
             cx.propagate();
             return;
@@ -292,7 +289,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-
         if matches!(self.mode, EditorMode::SingleLine) {
             cx.propagate();
             return;
@@ -1535,15 +1531,11 @@ impl Editor {
             |s| s.select_anchor_ranges([start..end]),
         );
     }
-
 }
 
 fn open_link_url(url: &str, window: &mut Window, cx: &mut App) {
     if parse_zed_link(url, cx).is_some() {
-        window.dispatch_action(
-            Box::new(zed_actions::OpenZedUrl { url: url.into() }),
-            cx,
-        );
+        window.dispatch_action(Box::new(zed_actions::OpenZedUrl { url: url.into() }), cx);
     } else {
         cx.open_url(url);
     }

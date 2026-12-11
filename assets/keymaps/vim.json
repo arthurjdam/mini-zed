@@ -356,15 +356,6 @@
     },
   },
   {
-    "context": "showing_completions",
-    "bindings": {
-      "ctrl-d": "vim::ScrollDown",
-      "ctrl-u": "vim::ScrollUp",
-      "ctrl-e": "vim::LineDown",
-      "ctrl-y": "vim::LineUp",
-    },
-  },
-  {
     "context": "(vim_mode == normal || vim_mode == helix_normal) && !menu",
     "bindings": {
       "escape": "editor::Cancel",
@@ -540,14 +531,12 @@
       // Debug mode (Helix space G)
       "space shift-g l": "debugger::Start",
       "space shift-g r": "debugger::Restart",
-      "space shift-g b": "editor::ToggleBreakpoint",
       "space shift-g c": "debugger::Continue",
       "space shift-g h": "debugger::Pause",
       "space shift-g i": "debugger::StepInto",
       "space shift-g o": "debugger::StepOut",
       "space shift-g n": "debugger::StepOver",
       "space shift-g t": "debugger::Stop",
-      "space shift-g ctrl-l": "editor::EditLogBreakpoint",
 
       // Other
       ":": "command_palette::Toggle",
@@ -556,21 +545,6 @@
       "[": ["vim::PushHelixPrevious", { "around": true }],
       "ctrl-s": "editor::SaveLocation",
       "g q": "vim::PushRewrap",
-    },
-  },
-  {
-    "context": "Editor && (vim_mode == helix_normal || vim_mode == helix_select) && showing_code_actions",
-    "bindings": {
-    },
-  },
-  {
-    "context": "vim_mode == insert && !(showing_code_actions || showing_completions)",
-    "bindings": {
-    },
-  },
-  {
-    "context": "(vim_mode == insert || vim_mode == normal) && showing_signature_help && !showing_completions",
-    "bindings": {
     },
   },
   {
@@ -967,12 +941,6 @@
     },
   },
   {
-    "context": "Editor && DebuggerHover && VimControl && (vim_mode == normal || vim_mode == helix_normal)",
-    "bindings": {
-      "escape": "editor::Cancel",
-    }
-  },
-  {
     // netrw compatibility
     "context": "ProjectPanel && not_editing",
     "bindings": {
@@ -1145,11 +1113,6 @@
     "bindings": {
       "tab": "git_panel::FocusChanges",
       "shift-tab": "git_panel::FocusChanges",
-    },
-  },
-  {
-    "context": "Editor && edit_prediction && edit_prediction_mode == eager && !showing_completions",
-    "bindings": {
     },
   },
   {

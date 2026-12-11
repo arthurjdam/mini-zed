@@ -1,6 +1,4 @@
-use crate::{
-    Anchor, Editor, EditorSnapshot, HighlightKey, PointForPosition, SelectPhase,
-};
+use crate::{Anchor, Editor, EditorSnapshot, HighlightKey, PointForPosition, SelectPhase};
 use gpui::{
     AsyncWindowContext, Context, Entity, HighlightStyle, Modifiers, Task, UnderlineStyle, Window,
     px,
@@ -9,10 +7,7 @@ use language::{Bias, ToOffset};
 use linkify::{LinkFinder, LinkKind};
 use project::{InlayId, Project, ResolvedPath};
 use regex::Regex;
-use std::{
-    ops::Range,
-    sync::LazyLock,
-};
+use std::{ops::Range, sync::LazyLock};
 use text::OffsetRangeExt;
 use theme::ActiveTheme as _;
 use util::{ResultExt, TryFutureExt as _, paths::PathWithPosition};
@@ -46,7 +41,8 @@ fn point_within_range(range: &Range<Anchor>, point: &Anchor, snapshot: &EditorSn
     {
         return false;
     }
-    range.start.cmp(point, &buffer_snapshot).is_le() && range.end.cmp(point, &buffer_snapshot).is_ge()
+    range.start.cmp(point, &buffer_snapshot).is_le()
+        && range.end.cmp(point, &buffer_snapshot).is_ge()
 }
 
 impl Editor {
@@ -623,16 +619,11 @@ fn surrounding_filename(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        editor_tests::init_test,
-        test::editor_lsp_test_context::EditorLspTestContext,
-    };
+    use crate::{editor_tests::init_test, test::editor_lsp_test_context::EditorLspTestContext};
     use gpui::Modifiers;
     use indoc::indoc;
-    
-    
+
     use util::path;
-    
 
     #[gpui::test]
     async fn test_urls(cx: &mut gpui::TestAppContext) {

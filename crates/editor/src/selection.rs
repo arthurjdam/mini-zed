@@ -1123,7 +1123,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-
         match phase {
             SelectPhase::Begin {
                 position,
@@ -2056,7 +2055,6 @@ impl Editor {
             let (changed, result) = self.change_selections_without_effects(&snapshot, change);
             if let Some(state) = &mut self.deferred_selection_effects_state {
                 state.effects.scroll = effects.scroll.or(state.effects.scroll);
-                state.effects.completions = effects.completions;
                 state.effects.nav_history = effects.nav_history.or(state.effects.nav_history);
                 state.effects.unfold |= effects.unfold;
                 state.changed |= changed;

@@ -120,8 +120,6 @@
       "alt-g r": "git::ReviewDiff",
       "menu": "editor::OpenContextMenu",
       "shift-f10": "editor::OpenContextMenu",
-      "f9": "editor::ToggleBreakpoint",
-      "shift-f9": "editor::EditLogBreakpoint",
     },
   },
   {
@@ -142,16 +140,6 @@
       "ctrl-shift-alt-backspace": "editor::GoToNextChange",
       "alt-enter": "editor::OpenSelectionsInMultibuffer",
       "ctrl-alt-f": "text_finder::Toggle",
-    },
-  },
-  {
-    "context": "Editor && mode == full && edit_prediction",
-    "bindings": {
-    },
-  },
-  {
-    "context": "Editor && !edit_prediction",
-    "bindings": {
     },
   },
   {
@@ -814,19 +802,9 @@
   },
   // Bindings that should be unified with bindings for more general actions
   {
-    "context": "Editor && renaming",
-    "bindings": {
-    },
-  },
-  {
     "context": "Editor && inline_input",
     "bindings": {
       "enter": "menu::Confirm",
-    },
-  },
-  {
-    "context": "Editor && showing_completions",
-    "bindings": {
     },
   },
   {
@@ -847,48 +825,6 @@
   //
   // alt-l is provided as an alternative to tab/alt-tab. and will be displayed in the UI. This is
   // because alt-tab may not be available, as it is often used for window switching.
-  {
-    "context": "Editor && edit_prediction",
-    "bindings": {
-    },
-  },
-  {
-    "context": "Editor && edit_prediction && edit_prediction_mode == eager && !showing_completions",
-    "bindings": {
-    },
-  },
-  {
-    "context": "Editor && showing_code_actions",
-    "bindings": {
-    },
-  },
-  {
-    "context": "Editor && (showing_code_actions || showing_completions)",
-    "bindings": {
-    },
-  },
-  {
-    "context": "Editor && showing_signature_help && !showing_completions",
-    "bindings": {
-    },
-  },
-  {
-    "context": "Editor && DebuggerHover",
-    "bindings": {
-      "escape": "editor::Cancel",
-    },
-  },
-  {
-    "context": "DebuggerHoverMenu",
-    "bindings": {
-      "enter": "menu::Confirm",
-      "escape": "menu::Cancel",
-      "up": "menu::SelectPrevious",
-      "down": "menu::SelectNext",
-      "home": "menu::SelectFirst",
-      "end": "menu::SelectLast",
-    },
-  },
   // Custom bindings
   {
     "bindings": {

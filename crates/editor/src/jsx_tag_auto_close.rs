@@ -592,14 +592,9 @@ pub(crate) fn handle_from(
                     })
                     .collect::<Vec<_>>();
                 this.update_in(cx, |this, window, cx| {
-                    this.change_selections(
-                        SelectionEffects::no_scroll().completions(false),
-                        window,
-                        cx,
-                        |s| {
-                            s.select(base_selections);
-                        },
-                    );
+                    this.change_selections(SelectionEffects::no_scroll(), window, cx, |s| {
+                        s.select(base_selections);
+                    });
                 })
                 .ok()?;
             }

@@ -19,11 +19,9 @@ use util::{RangeExt, debug_panic};
 use super::{EditorElement, EditorLayout, LineNumberLayout, PositionMap};
 use crate::{
     CURSORS_VISIBLE_FOR, ColumnarMode, DisplayDiffHunk, DisplayPoint, DisplayRow, Editor,
-    EditorSettings, EditorSnapshot, HoveredCursor, JumpData,
-    PhantomDiffReviewIndicator, SelectPhase, Selection, SelectionDragState,
-    display_map::ToDisplayPoint, editor_settings::DoubleClickInMultibuffer,
-    mouse_context_menu,
-    scroll::ScrollPixelOffset,
+    EditorSettings, EditorSnapshot, HoveredCursor, JumpData, PhantomDiffReviewIndicator,
+    SelectPhase, Selection, SelectionDragState, display_map::ToDisplayPoint,
+    editor_settings::DoubleClickInMultibuffer, mouse_context_menu, scroll::ScrollPixelOffset,
 };
 
 impl EditorElement {

@@ -328,8 +328,7 @@ pub struct HighlightStyleInterner {
     styles: IndexSet<HighlightStyle>,
 }
 
-impl HighlightStyleInterner {
-}
+impl HighlightStyleInterner {}
 
 impl ops::Index<HighlightStyleId> for HighlightStyleInterner {
     type Output = HighlightStyle;

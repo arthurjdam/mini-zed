@@ -448,12 +448,11 @@ impl Editor {
             }
 
             this.change_selections(
-                SelectionEffects::scroll(Autoscroll::fit()).completions(false),
+                SelectionEffects::scroll(Autoscroll::fit()),
                 window,
                 cx,
                 |s| s.select(new_selections),
             );
-
 
             if this.hard_wrap.is_some() {
                 let latest: Range<Point> = this.selections.newest(&map).range();
@@ -2076,7 +2075,6 @@ impl Editor {
 
 #[cfg(any(test, feature = "test-support"))]
 impl Editor {
-
     #[cfg(test)]
     pub(super) fn set_auto_replace_emoji_shortcode(&mut self, auto_replace: bool) {
         self.auto_replace_emoji_shortcode = auto_replace;
