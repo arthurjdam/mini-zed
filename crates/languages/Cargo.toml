@@ -16,7 +16,7 @@ test-support = [
     "load-grammars"
 ]
 load-grammars = [
-    "grammars/load-grammars",
+    "grammars/extra-grammars",
     "tree-sitter",
 ]
 
