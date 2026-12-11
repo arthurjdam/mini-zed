@@ -595,8 +595,6 @@ actions!(
         OpenExcerpts,
         /// Opens excerpts in a split pane.
         OpenExcerptsSplit,
-        /// Opens documentation for the symbol at cursor.
-        OpenDocs,
         /// Opens a permalink to the current line or selection.
         OpenPermalinkToLine,
         /// Opens the file whose name is selected in the editor.
