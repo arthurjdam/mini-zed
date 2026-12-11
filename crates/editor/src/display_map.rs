@@ -167,7 +167,6 @@ pub enum HighlightKey {
     Editor,
     HighlightOnYank,
     HighlightsTreeView(usize),
-    HoverState,
     HoveredLinkState,
     InputComposition,
     MatchingBracket,
@@ -231,7 +230,6 @@ pub struct DisplayMap {
     pub(crate) masked: bool,
     pub(crate) diagnostics_max_severity: DiagnosticSeverity,
     pub(crate) companion: Option<(WeakEntity<DisplayMap>, Entity<Companion>)>,
-    lsp_folding_crease_ids: HashMap<BufferId, Vec<CreaseId>>,
 }
 
 pub(crate) struct Companion {
@@ -398,7 +396,6 @@ impl DisplayMap {
             clip_at_line_ends: false,
             masked: false,
             companion: None,
-            lsp_folding_crease_ids: HashMap::default(),
         }
     }
 
@@ -647,7 +644,6 @@ impl DisplayMap {
             semantic_token_highlights: self.semantic_token_highlights.clone(),
             clip_at_line_ends: self.clip_at_line_ends,
             masked: self.masked,
-            use_lsp_folding_ranges: !self.lsp_folding_crease_ids.is_empty(),
             fold_placeholder: self.fold_placeholder.clone(),
         }
     }
@@ -671,7 +667,6 @@ impl DisplayMap {
             semantic_token_highlights: self.semantic_token_highlights.clone(),
             clip_at_line_ends: self.clip_at_line_ends,
             masked: self.masked,
-            use_lsp_folding_ranges: !self.lsp_folding_crease_ids.is_empty(),
             fold_placeholder: self.fold_placeholder.clone(),
         }
     }
@@ -929,14 +924,6 @@ impl DisplayMap {
     ) -> Vec<(CreaseId, Range<Anchor>)> {
         let snapshot = self.buffer.read(cx).snapshot(cx);
         self.crease_map.remove(crease_ids, &snapshot)
-    }
-
-    /// Removes all LSP folding-range creases for a single buffer.
-    pub(super) fn clear_lsp_folding_ranges(&mut self, buffer_id: BufferId, cx: &mut Context<Self>) {
-        if let Some(old_ids) = self.lsp_folding_crease_ids.remove(&buffer_id) {
-            let snapshot = self.buffer.read(cx).snapshot(cx);
-            self.crease_map.remove(old_ids, &snapshot);
-        }
     }
 
     #[instrument(skip_all)]
@@ -1411,9 +1398,6 @@ pub struct DisplaySnapshot {
     masked: bool,
     diagnostics_max_severity: DiagnosticSeverity,
     pub(crate) fold_placeholder: FoldPlaceholder,
-    /// When true, LSP folding ranges are used via the crease map and the
-    /// indent-based fallback in `crease_for_buffer_row` is skipped.
-    pub(crate) use_lsp_folding_ranges: bool,
 }
 
 impl DisplaySnapshot {
@@ -2201,8 +2185,7 @@ impl DisplaySnapshot {
                     render_toggle: render_toggle.clone(),
                 }),
             }
-        } else if !self.use_lsp_folding_ranges
-            && self.starts_indent(MultiBufferRow(start.row))
+        } else if self.starts_indent(MultiBufferRow(start.row))
             && !self.is_line_folded(MultiBufferRow(start.row))
         {
             let start_line_indent = self.line_indent_for_buffer_row(buffer_row);

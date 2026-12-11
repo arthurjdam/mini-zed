@@ -78,7 +78,6 @@ use git::{DiffReviewDragState, DiffReviewOverlay, InlineBlamePopover};
 pub(crate) use git::{DisplayDiffHunk, PhantomDiffReviewIndicator};
 pub use inlays::Inlay;
 pub use items::MAX_TAB_TITLE_LEN;
-pub use lsp::CompletionContext;
 pub use multi_buffer::{
     Anchor, AnchorRangeExt, BufferOffset, ExcerptRange, MBTextSummary, MultiBuffer,
     MultiBufferOffset, MultiBufferOffsetUtf16, MultiBufferSnapshot, PathKey, RowInfo, ToOffset,
@@ -87,6 +86,7 @@ pub use multi_buffer::{
 pub use split::{DiffStyleControls, SplittableEditor, ToggleSplitDiff};
 pub use split_editor_view::SplitEditorView;
 pub use text::Bias;
+pub use workspace::searchable::Direction;
 
 use ::git::status::FileStatus;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, BuildError};
@@ -221,13 +221,7 @@ pub const SELECTION_HIGHLIGHT_DEBOUNCE_TIMEOUT: Duration = Duration::from_millis
 
 pub(crate) const FORMAT_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const SCROLL_CENTER_TOP_BOTTOM_DEBOUNCE_TIMEOUT: Duration = Duration::from_secs(1);
-pub const LSP_REQUEST_DEBOUNCE_TIMEOUT: Duration = Duration::from_millis(50);
 
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub enum Direction {
-    Prev,
-    Next,
-}
 pub(crate) const MINIMAP_FONT_SIZE: AbsoluteLength = AbsoluteLength::Pixels(px(2.));
 
 enum ReportEditorEvent {
@@ -252,18 +246,6 @@ pub enum ConflictsTheirs {}
 pub enum ConflictsOursMarker {}
 pub enum ConflictsTheirsMarker {}
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum Navigated {
-    Yes,
-    No,
-}
-
-impl Navigated {
-    pub fn from_bool(yes: bool) -> Navigated {
-        if yes { Navigated::Yes } else { Navigated::No }
-    }
-}
-
 pub fn init(cx: &mut App) {
     cx.set_global(GlobalBlameRenderer(Arc::new(())));
     cx.set_global(breadcrumbs::RenderBreadcrumbText(render_breadcrumb_text));
@@ -273,26 +255,13 @@ pub fn init(cx: &mut App) {
     workspace::register_serializable_item::<Editor>(cx);
 
     cx.observe_new(
-        |workspace: &mut Workspace, window: Option<&mut Window>, cx: &mut Context<Workspace>| {
+        |workspace: &mut Workspace, _: Option<&mut Window>, _: &mut Context<Workspace>| {
             workspace.register_action(Editor::new_file);
             workspace.register_action(Editor::new_file_split);
             workspace.register_action(Editor::new_file_vertical);
             workspace.register_action(Editor::new_file_horizontal);
             workspace.register_action(Editor::toggle_focus);
             workspace.register_action(Editor::view_bookmarks);
-            if let Some(window) = window {
-                cx.subscribe_in(
-                    workspace.project(),
-                    window,
-                    |workspace, _, event, window, cx| {
-                        if let project::Event::LanguageServerShowDocument(request) = event {
-                            items::handle_lsp_show_document(workspace, request, window, cx)
-                                .detach();
-                        }
-                    },
-                )
-                .detach();
-            }
         },
     )
     .detach();
@@ -3214,22 +3183,19 @@ impl Editor {
     fn refresh_outline_symbols_at_cursor(&mut self, cx: &mut Context<Editor>) {
         let cursor = self.selections.newest_anchor().head();
         let multi_buffer_snapshot = self.buffer().read(cx).snapshot(cx);
-        {
-            let syntax = cx.theme().syntax().clone();
-            let background_task = cx.background_spawn(async move {
-                multi_buffer_snapshot.symbols_containing(cursor, Some(&syntax))
-            });
-            self.refresh_outline_symbols_at_cursor_at_cursor_task =
-                cx.spawn(async move |this, cx| {
-                    let symbols = background_task.await;
-                    this.update(cx, |this, cx| {
-                        this.outline_symbols_at_cursor = symbols;
-                        cx.emit(EditorEvent::OutlineSymbolsChanged);
-                        cx.notify();
-                    })
-                    .ok();
-                });
-        }
+        let syntax = cx.theme().syntax().clone();
+        let background_task = cx.background_spawn(async move {
+            multi_buffer_snapshot.symbols_containing(cursor, Some(&syntax))
+        });
+        self.refresh_outline_symbols_at_cursor_at_cursor_task = cx.spawn(async move |this, cx| {
+            let symbols = background_task.await;
+            this.update(cx, |this, cx| {
+                this.outline_symbols_at_cursor = symbols;
+                cx.emit(EditorEvent::OutlineSymbolsChanged);
+                cx.notify();
+            })
+            .ok();
+        });
     }
 
     #[ztracing::instrument(skip_all)]
@@ -3498,13 +3464,7 @@ impl Editor {
                 editor.toggle_bookmark_at_row(row, cx);
             }))
             .tooltip(move |_window, cx| {
-                Tooltip::with_meta_in(
-                    "Remove Bookmark",
-                    Some(&ToggleBookmark),
-                    SharedString::from("Right-click for more options"),
-                    &focus_handle,
-                    cx,
-                )
+                Tooltip::for_action_in("Remove Bookmark", &ToggleBookmark, &focus_handle, cx)
             })
     }
 
@@ -3593,7 +3553,7 @@ impl Editor {
         if let Some(tabstop) = tabstops.first() {
             self.change_selections(Default::default(), window, cx, |s| {
                 // Reverse order so that the first range is the newest created selection.
-                // Completions will use it and autoscroll will prioritize it.
+                // Autoscroll will prioritize it.
                 s.select_ranges(tabstop.ranges.iter().rev().cloned());
             });
 
@@ -3717,7 +3677,7 @@ impl Editor {
             if let Some(current_ranges) = snippet.ranges.get(snippet.active_index) {
                 self.change_selections(Default::default(), window, cx, |s| {
                     // Reverse order so that the first range is the newest created selection.
-                    // Completions will use it and autoscroll will prioritize it.
+                    // Autoscroll will prioritize it.
                     s.select_ranges(current_ranges.iter().rev().cloned())
                 });
 
@@ -7476,9 +7436,8 @@ impl Editor {
             multi_buffer::Event::BuffersRemoved { removed_buffer_ids } => {
                 for buffer_id in removed_buffer_ids {
                     self.jsx_tag_auto_close_enabled_buffers.remove(buffer_id);
-                    self.display_map.update(cx, |display_map, cx| {
+                    self.display_map.update(cx, |display_map, _| {
                         display_map.invalidate_semantic_highlights(*buffer_id);
-                        display_map.clear_lsp_folding_ranges(*buffer_id, cx);
                     });
                 }
 

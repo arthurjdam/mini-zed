@@ -27,7 +27,6 @@ use language::{
 };
 use language_settings::Formatter;
 use languages::{language, markdown_lang, rust_lang};
-use lsp::DEFAULT_LSP_REQUEST_TIMEOUT;
 use multi_buffer::{IndentGuide, MultiBuffer, MultiBufferOffset, MultiBufferOffsetUtf16, PathKey};
 use parking_lot::Mutex;
 use pretty_assertions::{assert_eq, assert_ne};
@@ -19274,6 +19273,64 @@ async fn test_autosave_with_dirty_buffers(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn test_save_removes_trailing_whitespace_without_language_server(cx: &mut TestAppContext) {
+    init_test(cx, |settings| {
+        settings.defaults.remove_trailing_whitespace_on_save = Some(true);
+        settings.defaults.ensure_final_newline_on_save = Some(true);
+    });
+
+    let fs = FakeFs::new(cx.executor());
+    fs.insert_file(path!("/notes.md"), "".into()).await;
+
+    let project = Project::test(fs.clone(), [path!("/").as_ref()], cx).await;
+    let language_registry = project.read_with(cx, |project, _| project.languages().clone());
+    language_registry.add(markdown_lang());
+
+    let buffer = project
+        .update(cx, |project, cx| {
+            project.open_local_buffer(path!("/notes.md"), cx)
+        })
+        .await
+        .unwrap();
+
+    let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx));
+    let (editor, cx) = cx.add_window_view(|window, cx| {
+        build_editor_with_project(project.clone(), buffer, window, cx)
+    });
+    editor.update_in(cx, |editor, window, cx| {
+        editor.set_text("first line  \nsecond line\t", window, cx)
+    });
+
+    let save = editor
+        .update_in(cx, |editor, window, cx| {
+            editor.save(
+                SaveOptions {
+                    format: true,
+                    force_format: false,
+                    autosave: false,
+                },
+                project.clone(),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    save.await;
+
+    assert_eq!(
+        editor.update(cx, |editor, cx| editor.text(cx)),
+        "first line\nsecond line\n"
+    );
+    assert_eq!(
+        fs.load(path!("/notes.md").as_ref())
+            .await
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "first line\nsecond line\n"
+    );
+}
+
+#[gpui::test]
 async fn test_markdown_save_respects_disabled_trailing_whitespace_removal(cx: &mut TestAppContext) {
     init_test(cx, |settings| {
         settings.defaults.ensure_final_newline_on_save = Some(false);
@@ -36070,260 +36127,6 @@ async fn test_scroll_range_hold_freezes_before_first_settled_frame(cx: &mut Test
             "a rewrap after release keeps the last settled pair frozen"
         );
     });
-}
-
-#[gpui::test]
-async fn test_lsp_show_document(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
-    let mut cx = EditorLspTestContext::new_rust(lsp::ServerCapabilities::default(), cx).await;
-
-    let target_path = EditorLspTestContext::root_path()
-        .join("dir")
-        .join("target.rs");
-    let fs = cx.update_workspace(|workspace, _, cx| workspace.project().read(cx).fs().clone());
-    fs.as_fake()
-        .insert_file(&target_path, b"fn target() {}".to_vec())
-        .await;
-
-    let response = cx
-        .lsp
-        .server
-        .request::<lsp::request::ShowDocument>(
-            lsp::ShowDocumentParams {
-                uri: lsp::Uri::from_file_path(&target_path).unwrap(),
-                external: None,
-                take_focus: Some(true),
-                selection: Some(lsp::Range::new(
-                    lsp::Position::new(0, 3),
-                    lsp::Position::new(0, 9),
-                )),
-            },
-            DEFAULT_LSP_REQUEST_TIMEOUT,
-        )
-        .await
-        .into_response()
-        .expect("show document request should not error");
-    assert_eq!(response, lsp::ShowDocumentResult { success: true });
-    cx.run_until_parked();
-
-    cx.update_workspace(|workspace, _, cx| {
-        let editor = workspace
-            .active_item_as::<Editor>(cx)
-            .expect("an editor should be opened for the shown document");
-        editor.update(cx, |editor, cx| {
-            let path = editor
-                .buffer()
-                .read(cx)
-                .as_singleton()
-                .expect("a singleton buffer should be opened")
-                .read(cx)
-                .file()
-                .expect("the opened buffer should have a file")
-                .path()
-                .clone();
-            assert_eq!(path.as_ref(), rel_path("dir/target.rs"));
-            assert_eq!(
-                editor
-                    .selections
-                    .ranges::<Point>(&editor.display_snapshot(cx)),
-                vec![Point::new(0, 3)..Point::new(0, 9)]
-            );
-        });
-    });
-}
-
-#[gpui::test]
-async fn test_lsp_show_document_in_active_editor_scrolling(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
-    let mut cx = EditorLspTestContext::new_rust(lsp::ServerCapabilities::default(), cx).await;
-
-    let lines = (0..150)
-        .map(|index| format!("let line_{index} = {index};"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    cx.set_state(&format!("{lines}ˇ\n"));
-    cx.update_editor(|editor, window, cx| {
-        editor.set_scroll_position(gpui::point(0.0, 20.0), window, cx);
-    });
-    cx.run_until_parked();
-
-    let (scroll_top_before, visible_lines) = cx.update_editor(|editor, window, cx| {
-        (
-            editor.snapshot(window, cx).scroll_position().y,
-            editor.visible_line_count().unwrap(),
-        )
-    });
-    assert_eq!(scroll_top_before, 20.0);
-    assert!(visible_lines > 12.0);
-    let uri = cx.buffer_lsp_url.clone();
-    let response = cx
-        .lsp
-        .server
-        .request::<lsp::request::ShowDocument>(
-            lsp::ShowDocumentParams {
-                uri: uri.clone(),
-                external: None,
-                take_focus: Some(true),
-                selection: Some(lsp::Range::new(
-                    lsp::Position::new(25, 4),
-                    lsp::Position::new(25, 4),
-                )),
-            },
-            DEFAULT_LSP_REQUEST_TIMEOUT,
-        )
-        .await
-        .into_response()
-        .expect("show document request should not error");
-    assert_eq!(response, lsp::ShowDocumentResult { success: true });
-    cx.run_until_parked();
-
-    cx.update_editor(|editor, window, cx| {
-        assert_eq!(
-            editor
-                .selections
-                .ranges::<Point>(&editor.display_snapshot(cx)),
-            vec![Point::new(25, 4)..Point::new(25, 4)]
-        );
-        assert_eq!(
-            editor.snapshot(window, cx).scroll_position().y,
-            scroll_top_before
-        );
-    });
-
-    let offscreen_row = (scroll_top_before + visible_lines + 30.0) as u32;
-    let response = cx
-        .lsp
-        .server
-        .request::<lsp::request::ShowDocument>(
-            lsp::ShowDocumentParams {
-                uri,
-                external: None,
-                take_focus: Some(true),
-                selection: Some(lsp::Range::new(
-                    lsp::Position::new(offscreen_row, 4),
-                    lsp::Position::new(offscreen_row, 4),
-                )),
-            },
-            DEFAULT_LSP_REQUEST_TIMEOUT,
-        )
-        .await
-        .into_response()
-        .expect("show document request should not error");
-    assert_eq!(response, lsp::ShowDocumentResult { success: true });
-    cx.run_until_parked();
-
-    cx.update_editor(|editor, window, cx| {
-        assert_eq!(
-            editor
-                .selections
-                .ranges::<Point>(&editor.display_snapshot(cx)),
-            vec![Point::new(offscreen_row, 4)..Point::new(offscreen_row, 4)]
-        );
-        let scroll_top_after = editor.snapshot(window, cx).scroll_position().y;
-        let expected_centered = (offscreen_row as f64 - (visible_lines - 1.0) / 2.0).max(0.0);
-        assert!((scroll_top_after - expected_centered).abs() <= 1.0);
-    });
-}
-
-#[gpui::test]
-async fn test_lsp_show_document_external(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
-    let mut cx = EditorLspTestContext::new_rust(lsp::ServerCapabilities::default(), cx).await;
-
-    let initial_item_id = cx
-        .update_workspace(|workspace, _, cx| workspace.active_item(cx).map(|item| item.item_id()));
-    let response = cx
-        .lsp
-        .server
-        .request::<lsp::request::ShowDocument>(
-            lsp::ShowDocumentParams {
-                uri: "https://zed.dev/docs".parse::<lsp::Uri>().unwrap(),
-                external: Some(true),
-                take_focus: None,
-                selection: None,
-            },
-            DEFAULT_LSP_REQUEST_TIMEOUT,
-        )
-        .await
-        .into_response()
-        .expect("show document request should not error");
-    assert_eq!(response, lsp::ShowDocumentResult { success: true });
-    assert_eq!(cx.opened_url(), Some("https://zed.dev/docs".to_string()));
-    cx.run_until_parked();
-    cx.update_workspace(|workspace, _, cx| {
-        assert_eq!(
-            workspace.active_item(cx).map(|item| item.item_id()),
-            initial_item_id,
-            "external documents should not open any workspace items"
-        );
-    });
-}
-
-#[gpui::test]
-async fn test_lsp_show_document_without_take_focus(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
-    let mut cx = EditorLspTestContext::new_rust(lsp::ServerCapabilities::default(), cx).await;
-
-    let target_path = EditorLspTestContext::root_path()
-        .join("dir")
-        .join("target.rs");
-    let fs = cx.update_workspace(|workspace, _, cx| workspace.project().read(cx).fs().clone());
-    fs.as_fake()
-        .insert_file(&target_path, b"fn target() {}".to_vec())
-        .await;
-
-    let initial_editor = cx.editor.clone();
-    let response = cx
-        .lsp
-        .server
-        .request::<lsp::request::ShowDocument>(
-            lsp::ShowDocumentParams {
-                uri: lsp::Uri::from_file_path(&target_path).unwrap(),
-                external: None,
-                take_focus: None,
-                selection: None,
-            },
-            DEFAULT_LSP_REQUEST_TIMEOUT,
-        )
-        .await
-        .into_response()
-        .expect("show document request should not error");
-    assert_eq!(response, lsp::ShowDocumentResult { success: true });
-    cx.run_until_parked();
-
-    cx.update_workspace(|workspace, _, cx| {
-        let opened_editor = workspace
-            .active_item_as::<Editor>(cx)
-            .expect("an editor should be opened for the shown document");
-        assert_ne!(
-            opened_editor.entity_id(),
-            initial_editor.entity_id(),
-            "the shown document should become the active item"
-        );
-    });
-}
-
-#[gpui::test]
-async fn test_lsp_show_document_unsupported_uri(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
-    let cx = EditorLspTestContext::new_rust(lsp::ServerCapabilities::default(), cx).await;
-
-    let response = cx
-        .lsp
-        .server
-        .request::<lsp::request::ShowDocument>(
-            lsp::ShowDocumentParams {
-                uri: "untitled:some-document".parse::<lsp::Uri>().unwrap(),
-                external: None,
-                take_focus: None,
-                selection: None,
-            },
-            DEFAULT_LSP_REQUEST_TIMEOUT,
-        )
-        .await
-        .into_response()
-        .expect("show document request should not error");
-    assert_eq!(response, lsp::ShowDocumentResult { success: false });
 }
 
 #[track_caller]

@@ -57,7 +57,7 @@ impl EditorSnapshot {
             return None;
         }
 
-        is_foldable |= !self.use_lsp_folding_ranges && self.starts_indent(buffer_row);
+        is_foldable |= self.starts_indent(buffer_row);
 
         if folded || is_foldable {
             Some(
