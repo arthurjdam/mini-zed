@@ -38,8 +38,20 @@ tree-sitter-typescript = { workspace = true, optional = true }
 tree-sitter-yaml = { workspace = true, optional = true }
 
 [features]
+# The grammars Tex highlights; keep in sync with `LANGUAGES` in crates/tex/src/languages.rs.
 load-grammars = [
     "tree-sitter",
+    "tree-sitter-jsdoc",
+    "tree-sitter-json",
+    "tree-sitter-md",
+    "tree-sitter-regex",
+    "tree-sitter-rust",
+    "tree-sitter-typescript",
+    "tree-sitter-yaml",
+]
+# The rest of Zed's built-in grammars, still used by the `languages` crate.
+extra-grammars = [
+    "load-grammars",
     "tree-sitter-bash",
     "tree-sitter-c",
     "tree-sitter-cpp",
@@ -49,13 +61,6 @@ load-grammars = [
     "tree-sitter-go",
     "tree-sitter-go-mod",
     "tree-sitter-gowork",
-    "tree-sitter-jsdoc",
-    "tree-sitter-json",
-    "tree-sitter-md",
     "tree-sitter-python",
-    "tree-sitter-regex",
-    "tree-sitter-rust",
-    "tree-sitter-typescript",
-    "tree-sitter-yaml",
 ]
-test-support = ["load-grammars", "tree-sitter/wasm"]
+test-support = ["load-grammars"]

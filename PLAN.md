@@ -45,13 +45,13 @@ Built on Zed's own `Workspace`/`Project`, one workspace per window holding one i
 - `script/bundle-tex-mac`: ad-hoc signed `.app` with `Info.plist` (document types) and the `tex` CLI at `Contents/SharedSupport/bin/tex`; CI uploads it zipped. No custom icon yet (Zed's icon is Zed's brand), so the system default shows.
 
 ### Phase 2 — Dependency surgery (biggest payoff first; tests must stay green after each step)
-1. tree-sitter without `wasm` (drops wasmtime); trim `grammars` to the kept languages.
+1. Done: tree-sitter is built without `wasm` (WASM grammars fail to load with an error), so wasmtime is gone, tests included; `grammars/load-grammars` builds only Tex's grammars, the rest sit behind `extra-grammars` for the `languages` crate.
 2. `editor`: remove LSP features (completions, hover, code actions, inlays, semantic tokens, signature help, document links/colors/symbols, code lens, runnables), git/diff, debugger hover, edit prediction, breadcrumbs, client/rpc/telemetry, `db` persistence, split diff view.
 3. `workspace`: shrink in place to a single-item window that keeps the API used by vim/search/picker/command palette (`register_action`, `active_item_as`, `toggle_modal`, …). Remove project, panes, docks, notifications→minimal, remote, session db.
 4. `language`: remove lsp, task, http_client, toolchains. `fs`: remove git, trash and the tar/archive code.
 5. `settings_content`/`settings`: remove agent, language_model, terminal, project, extension, title bar, etc.; remove the migrator if it becomes unused.
 6. `vim`, `search`, `picker`, `command_palette`, `markdown_preview`: remove the project/workspace-heavy paths (project search, neovim test backend stays test-only, helix).
-7. Delete all crates that are no longer used, plus Zed's CI workflows, collab, docs, and extensions.
+7. Delete all crates that are no longer used, plus Zed's CI workflows, collab, docs, and extensions. First pass done: crates outside the dependency closure of `tex` (all dependency kinds, so remaining tests still build) are deleted, along with Zed's release/deploy scripts, Docker, Nix and docs; `default-members` is `crates/tex`. Repeat after steps 2–6.
 8. Minimal CI: Linux build + tests + clippy + dependency check; macOS arm64 job that builds the `.app` and uploads it as an artifact.
 
 ### Phase 3 — TextEdit behaviour
