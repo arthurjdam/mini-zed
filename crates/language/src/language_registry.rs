@@ -3,7 +3,7 @@ use crate::{
     CachedLspAdapter, File, Language, LanguageConfig, LanguageId, LanguageMatcher,
     LanguageServerName, LspAdapter, ManifestName, PLAIN_TEXT, ToolchainLister,
     available_languages::AvailableLanguages, language_settings::all_language_settings,
-    task_context::ContextProvider, with_parser,
+    task_context::ContextProvider,
 };
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, HashMap, HashSet, hash_map};
@@ -959,12 +959,7 @@ impl LanguageRegistry {
                                     .file_stem()
                                     .and_then(OsStr::to_str)
                                     .context("invalid grammar filename")?;
-                                anyhow::Ok(with_parser(|parser| {
-                                    let mut store = parser.take_wasm_store().unwrap();
-                                    let grammar = store.load_language(grammar_name, &wasm_bytes);
-                                    parser.set_wasm_store(store).unwrap();
-                                    grammar
-                                })?)
+                                load_wasm_grammar(grammar_name, &wasm_bytes)
                             })
                             .map_err(Arc::new);
 
@@ -1329,4 +1324,19 @@ mod tests {
         assert_eq!(registry.version(), version);
         assert_eq!(registry.reload_count(), reload_count + 1);
     }
+}
+
+#[cfg(feature = "wasm")]
+fn load_wasm_grammar(name: &str, wasm_bytes: &[u8]) -> Result<tree_sitter::Language> {
+    Ok(with_parser(|parser| {
+        let mut store = parser.take_wasm_store().unwrap();
+        let grammar = store.load_language(name, wasm_bytes);
+        parser.set_wasm_store(store).unwrap();
+        grammar
+    })?)
+}
+
+#[cfg(not(feature = "wasm"))]
+fn load_wasm_grammar(name: &str, _wasm_bytes: &[u8]) -> Result<tree_sitter::Language> {
+    anyhow::bail!("can't load WASM grammar {name}: built without the `wasm` feature")
 }

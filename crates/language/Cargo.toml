@@ -13,7 +13,10 @@ path = "src/language.rs"
 doctest = false
 
 [features]
+# Loads tree-sitter grammars compiled to WASM (extensions); pulls in wasmtime.
+wasm = ["tree-sitter/wasm"]
 test-support = [
+    "wasm",
     "rand",
     "collections/test-support",
     "grammars",
@@ -73,7 +76,7 @@ tree-sitter-md = { workspace = true, optional = true }
 tree-sitter-python = { workspace = true, optional = true }
 tree-sitter-rust = { workspace = true, optional = true }
 tree-sitter-typescript = { workspace = true, optional = true }
-tree-sitter = { workspace = true, features = ["wasm"] }
+tree-sitter.workspace = true
 unicase.workspace = true
 util.workspace = true
 watch.workspace = true
