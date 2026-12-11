@@ -21,7 +21,8 @@ use editor::Editor;
 use fs::{Fs, RealFs};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    Action, App, AppContext as _, AsyncApp, TaskExt as _, UpdateGlobal as _, WindowHandle, actions,
+    Action, App, AppContext as _, AsyncApp, PromptLevel, TaskExt as _, UpdateGlobal as _,
+    WindowHandle, actions,
 };
 use language::LanguageRegistry;
 use schemars::JsonSchema;
@@ -260,10 +261,12 @@ fn main() {
                 if let Ok(requested_paths) = open_paths_rx.try_recv() {
                     paths.extend(requested_paths);
                 }
-                let restored = restore_last_session(app_state.clone(), cx)
-                    .await
-                    .log_err()
-                    .unwrap_or(false);
+                // Startup measurements time a fresh document, not the previous session.
+                let restored = !args.measure_startup
+                    && restore_last_session(app_state.clone(), cx)
+                        .await
+                        .log_err()
+                        .unwrap_or(false);
                 if !paths.is_empty() {
                     open_documents(paths, app_state.clone(), cx).await.log_err();
                 } else if !restored {
@@ -310,7 +313,10 @@ fn register_app_actions(cx: &mut App) {
             });
             let app_state = AppState::global(cx);
             cx.spawn(async move |cx| {
-                let Some(paths) = paths.await.context("open dialog was dismissed")?? else {
+                let Some(paths) = paths
+                    .await
+                    .context("open dialog closed without an answer")??
+                else {
                     return Ok(());
                 };
                 open_documents(paths, app_state, cx).await
@@ -368,20 +374,14 @@ fn register_app_actions(cx: &mut App) {
                 .detach_and_log_err(cx);
         })
         .on_action(|_: &zed_actions::Quit, cx| quit(cx))
-        .on_action(|action: &zed_actions::IncreaseBufferFontSize, cx| {
-            if !action.persist {
-                theme_settings::increase_buffer_font_size(cx);
-            }
+        .on_action(|_: &zed_actions::IncreaseBufferFontSize, cx| {
+            theme_settings::increase_buffer_font_size(cx)
         })
-        .on_action(|action: &zed_actions::DecreaseBufferFontSize, cx| {
-            if !action.persist {
-                theme_settings::decrease_buffer_font_size(cx);
-            }
+        .on_action(|_: &zed_actions::DecreaseBufferFontSize, cx| {
+            theme_settings::decrease_buffer_font_size(cx)
         })
-        .on_action(|action: &zed_actions::ResetBufferFontSize, cx| {
-            if !action.persist {
-                theme_settings::reset_buffer_font_size(cx);
-            }
+        .on_action(|_: &zed_actions::ResetBufferFontSize, cx| {
+            theme_settings::reset_buffer_font_size(cx)
         });
 
     #[cfg(target_os = "macos")]
@@ -407,7 +407,9 @@ fn watch_windows(cx: &mut App) {
             move |workspace, _, event, _, cx| {
                 if matches!(
                     event,
-                    workspace::Event::ItemAdded { .. } | workspace::Event::ActiveItemChanged
+                    workspace::Event::ItemAdded { .. }
+                        | workspace::Event::ActiveItemChanged
+                        | workspace::Event::UserSavedItem { .. }
                 ) {
                     if let Some(path) = document_path(workspace, cx) {
                         recent_documents::add(&path, cx);
@@ -500,38 +502,73 @@ fn new_window_options() -> OpenOptions {
 }
 
 /// Opens each file in its own window, or brings its window forward if it is already open.
+/// Files that can't be opened are reported together, without stopping the others.
 async fn open_documents(
     paths: Vec<PathBuf>,
     app_state: Arc<AppState>,
     cx: &mut AsyncApp,
 ) -> anyhow::Result<()> {
+    let mut failures = Vec::new();
     for path in paths {
-        let path =
-            std::path::absolute(&path).with_context(|| format!("resolving {}", path.display()))?;
-        if app_state.fs.is_dir(&path).await {
-            log::warn!("Tex opens files, not folders: {}", path.display());
-            continue;
+        if let Err(error) = open_document(&path, &app_state, cx).await {
+            failures.push(format!("{}: {error:#}", path.display()));
         }
-        let result = cx
-            .update(|cx| {
-                workspace::open_paths(
-                    std::slice::from_ref(&path),
-                    app_state.clone(),
-                    OpenOptions {
-                        workspace_matching: WorkspaceMatching::MatchExact,
-                        ..new_window_options()
-                    },
-                    cx,
-                )
-            })
-            .await
-            .with_context(|| format!("opening {}", path.display()))?;
-        result
-            .window
-            .update(cx, |_, window, _| window.activate_window())
-            .log_err();
     }
+    if failures.is_empty() {
+        return Ok(());
+    }
+    let message = failures.join("\n");
+    show_error("Tex couldn't open some files", message.clone(), cx);
+    Err(anyhow::anyhow!(message))
+}
+
+async fn open_document(
+    path: &Path,
+    app_state: &Arc<AppState>,
+    cx: &mut AsyncApp,
+) -> anyhow::Result<()> {
+    let path = std::path::absolute(path)?;
+    if app_state.fs.is_dir(&path).await {
+        anyhow::bail!("Tex opens files, not folders");
+    }
+    let result = cx
+        .update(|cx| {
+            workspace::open_paths(
+                std::slice::from_ref(&path),
+                app_state.clone(),
+                OpenOptions {
+                    workspace_matching: WorkspaceMatching::MatchExact,
+                    ..new_window_options()
+                },
+                cx,
+            )
+        })
+        .await?;
+    result
+        .window
+        .update(cx, |_, window, _| window.activate_window())
+        .log_err();
     Ok(())
+}
+
+/// Shows an alert on the active window, or logs the error when there is no window.
+fn show_error(title: &'static str, detail: String, cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        let Some(window) = cx
+            .active_window()
+            .or_else(|| cx.windows().into_iter().next())
+        else {
+            log::error!("{title}: {detail}");
+            return;
+        };
+        window
+            .update(cx, |_, window, cx| {
+                let answer = window.prompt(PromptLevel::Warning, title, Some(&detail), &["OK"], cx);
+                cx.background_spawn(async move { answer.await.ok() })
+                    .detach();
+            })
+            .log_err();
+    });
 }
 
 async fn restore_last_session(app_state: Arc<AppState>, cx: &mut AsyncApp) -> anyhow::Result<bool> {
@@ -578,7 +615,20 @@ async fn restore_last_session(app_state: Arc<AppState>, cx: &mut AsyncApp) -> an
     let mut restored_any = false;
     for multi_workspace in multi_workspaces {
         match workspace::restore_multiworkspace(multi_workspace, app_state.clone(), cx).await {
-            Ok(_) => restored_any = true,
+            Ok(window) => {
+                restored_any = true;
+                // An untitled document that was never edited isn't saved with the session,
+                // so its window comes back without one.
+                window
+                    .update(cx, |multi_workspace, window, cx| {
+                        multi_workspace.workspace().update(cx, |workspace, cx| {
+                            if workspace.active_pane().read(cx).items_len() == 0 {
+                                Editor::new_file(workspace, &Default::default(), window, cx);
+                            }
+                        })
+                    })
+                    .log_err();
+            }
             Err(error) => log::error!("failed to restore a window: {error:#}"),
         }
     }

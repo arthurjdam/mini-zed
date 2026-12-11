@@ -1,10 +1,5 @@
 // Tex's own defaults, merged over Zed's default settings.
 {
-  "when_closing_with_no_tabs": "close_window",
-  // A window that comes back empty shows an untitled document, not Zed's launchpad.
-  "on_new_window": "empty_tab",
-  "default_open_behavior": "new_window",
-  "cli_default_open_behavior": "new_window",
   "window_title_format": "${itemTitle}",
   "window_decorations": "server",
   "toolbar": {

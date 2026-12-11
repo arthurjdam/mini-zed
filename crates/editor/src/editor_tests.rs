@@ -51402,6 +51402,14 @@ async fn test_toggle_markdown_emphasis(cx: &mut TestAppContext) {
     cx.set_state("«oneˇ» and «twoˇ»");
     cx.update_editor(|editor, window, cx| editor.toggle_markdown_bold(&ToggleBold, window, cx));
     cx.assert_editor_state("**«oneˇ»** and **«twoˇ»**");
+
+    cx.set_state("snake_«caseˇ»_name");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_italic(&ToggleItalic, window, cx));
+    cx.assert_editor_state("snake__«caseˇ»__name");
+
+    cx.set_state("a _«wordˇ»_ here");
+    cx.update_editor(|editor, window, cx| editor.toggle_markdown_italic(&ToggleItalic, window, cx));
+    cx.assert_editor_state("a «wordˇ» here");
 }
 
 #[gpui::test]

@@ -974,7 +974,7 @@ impl SettingsStore {
         cx: &mut App,
     ) -> Result<()> {
         let mut defaults = Self::parse_default_settings(default_settings_content)?;
-        defaults.merge_from_option(Some(&Self::parse_default_settings(overrides_content)?));
+        defaults.merge_from(&Self::parse_default_settings(overrides_content)?);
         self.default_settings = defaults.into();
         self.recompute_values(None, cx);
         Ok(())

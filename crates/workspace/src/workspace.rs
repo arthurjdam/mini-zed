@@ -187,6 +187,7 @@ struct WindowTitleNeeds {
     remote: bool,
     app_name: bool,
     branch: bool,
+    item_title: bool,
 }
 
 impl WindowTitleNeeds {
@@ -198,6 +199,7 @@ impl WindowTitleNeeds {
             remote: template.contains("${remoteName}") || template.contains("${remoteHost}"),
             app_name: template.contains("${appName}"),
             branch: template.contains("${branch}"),
+            item_title: template.contains("${itemTitle}"),
         }
     }
 }
@@ -7067,11 +7069,7 @@ impl Workspace {
             self.last_window_title_settings = Some((template.to_string(), separator.to_string()));
         }
         let needs = WindowTitleNeeds::from_template(template);
-        let mut context =
-            Self::window_title_context(&project, active_project_path.as_ref(), &needs, cx);
-        context.item_title = self
-            .active_item(cx)
-            .map(|item| item.tab_content_text(0, cx).to_string());
+        let context = self.window_title_context(&project, active_project_path.as_ref(), &needs, cx);
         let mut title = render_window_title_format(template, separator, &context);
         // Keep the normal title when a custom template resolves entirely to
         // empty or unknown placeholders.
@@ -7085,7 +7083,7 @@ impl Workspace {
         {
             let needs = WindowTitleNeeds::from_template(default_template);
             let context =
-                Self::window_title_context(&project, active_project_path.as_ref(), &needs, cx);
+                self.window_title_context(&project, active_project_path.as_ref(), &needs, cx);
             title = render_window_title_format(default_template, separator, &context);
         }
 
@@ -7119,6 +7117,7 @@ impl Workspace {
     }
 
     fn window_title_context(
+        &self,
         project: &Project,
         project_path: Option<&ProjectPath>,
         needs: &WindowTitleNeeds,
@@ -7196,7 +7195,12 @@ impl Workspace {
                 ""
             },
             branch,
-            item_title: None,
+            item_title: if needs.item_title {
+                self.active_item(cx)
+                    .map(|item| item.tab_content_text(0, cx).to_string())
+            } else {
+                None
+            },
         }
     }
 

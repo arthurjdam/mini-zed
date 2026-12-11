@@ -78,15 +78,18 @@ impl Editor {
                         end.saturating_sub_usize(marker_length)..end,
                     ));
                 }
+                let opening_start = start.saturating_sub_usize(marker_length);
+                let closing_end = end + marker_length;
+                // In `snake_case_name`, the underscores around `case` aren't emphasis markers.
+                let is_word_character = |character: Option<char>| {
+                    character.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                };
                 let markers_outside = start.0 >= marker_length
-                    && snapshot.contains_str_at(start.saturating_sub_usize(marker_length), marker)
-                    && snapshot.contains_str_at(end, marker);
-                markers_outside.then(|| {
-                    (
-                        start.saturating_sub_usize(marker_length)..start,
-                        end..end + marker_length,
-                    )
-                })
+                    && snapshot.contains_str_at(opening_start, marker)
+                    && snapshot.contains_str_at(end, marker)
+                    && !is_word_character(snapshot.reversed_chars_at(opening_start).next())
+                    && !is_word_character(snapshot.chars_at(closing_end).next());
+                markers_outside.then(|| (opening_start..start, end..closing_end))
             })
             .collect::<Option<Vec<_>>>();
 

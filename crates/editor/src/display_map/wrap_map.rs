@@ -1337,7 +1337,8 @@ fn line_indent_adjustment(
 }
 
 /// Returns the width in columns of a list marker at the start of `line` (after its
-/// indentation), including the spaces that follow it and an optional task box.
+/// indentation), including the spaces that follow it and an optional task box. This is
+/// simpler than CommonMark: every space after the marker counts as indentation.
 fn list_marker_width(line: &str) -> Option<u32> {
     let content = line.trim_start_matches(' ');
     let digit_count = content.chars().take_while(char::is_ascii_digit).count();
